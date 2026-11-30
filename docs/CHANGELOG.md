@@ -7,6 +7,7 @@ Changelog
 - Chg: A rejected upload tells the user to remove the metadata manually and upload the file again.
 - Fix: Cleaned AIFF files lost their form type (`AIFF`/`AIFC`) and could not be played.
 - Enh: An error of the module or the server (a bug, a temporary file that cannot be written, a missing PHP extension) never rejects an upload any more, also in "Reject the file" mode: the file is stored as uploaded. Only files the cleaners recognise but cannot clean follow that setting.
+- Enh: When a technical error leaves an upload uncleaned, the user gets a warning that the file was uploaded unchanged, and the error is in the HumHub log (Administration > Information > Logging).
 - Enh: Every cleaned file must still be detected as the same type and not be empty; otherwise the original content is put back. Any error while cleaning restores the original.
 - Enh: The event handlers can no longer let an error escape to HumHub, even one raised while handling another error.
 - Enh: The memory limit for formats cleaned in memory also takes the free PHP memory into account, so large files are passed or rejected instead of ending the request with a fatal error; uploads get at least 300 seconds for cleaning.

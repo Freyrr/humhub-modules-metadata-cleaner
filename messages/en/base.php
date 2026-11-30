@@ -86,4 +86,5 @@ return [
     'Signed' => '',
     'Files stored before the module was enabled are not cleaned automatically. A background job cleans them in small batches, also after this page is closed; it can be paused, resumed or stopped at any time. It runs with the HumHub cron jobs (queue worker).' => '',
     'No progress for a while: check that the HumHub cron jobs (queue worker) are running.' => '',
+    'The metadata of {fileName} could not be removed because of a technical error of the module or the server. The file was uploaded unchanged; the administrator can find the error in the log.' => '',
 ];

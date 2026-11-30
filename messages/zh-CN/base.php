@@ -86,4 +86,5 @@ return [
     'Signed' => '已签名',
     'Files stored before the module was enabled are not cleaned automatically. A background job cleans them in small batches, also after this page is closed; it can be paused, resumed or stopped at any time. It runs with the HumHub cron jobs (queue worker).' => '模块启用前存储的文件不会被自动清理。后台任务会分小批清理这些文件，关闭本页面后也会继续；可随时暂停、继续或停止。它依赖 HumHub 的定时任务（队列处理程序）运行。',
     'No progress for a while: check that the HumHub cron jobs (queue worker) are running.' => '已有一段时间没有进展：请检查 HumHub 的定时任务（队列处理程序）是否在运行。',
+    'The metadata of {fileName} could not be removed because of a technical error of the module or the server. The file was uploaded unchanged; the administrator can find the error in the log.' => '由于模块或服务器的技术错误，无法删除 {fileName} 的元数据。文件已按原样上传；管理员可以在日志中查看该错误。',
 ];

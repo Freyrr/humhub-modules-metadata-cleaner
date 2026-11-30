@@ -75,6 +75,8 @@ class Events
                 Yii::error($e, 'metadata-cleaner');
             } catch (Throwable) {
             }
+            $file = $event->sender;
+            self::warnTechnicalError($file instanceof FileUpload ? (string)$file->file_name : '');
         }
     }
 
@@ -125,6 +127,9 @@ class Events
             // in both cases the file is stored as it was uploaded.
             $reject = $module->getOnError() === Module::ON_ERROR_REJECT && self::isUncleanableFile($e);
             self::logFailure($file->file_name, $e, $module, $reject);
+            if (!$reject && !$e instanceof SignedDocumentException && !self::isUncleanableFile($e)) {
+                self::warnTechnicalError((string)$file->file_name);
+            }
             try {
                 $format = self::detectFormat($file->uploadedFile->tempName);
                 if ($reject) {
@@ -371,6 +376,26 @@ class Events
         return $e instanceof CleanerException
             && !$e instanceof SignedDocumentException
             && !$e instanceof InternalErrorException;
+    }
+
+    /**
+     * Tells the uploading user that the file was stored with its metadata
+     * because of a technical error. The upload response of HumHub has no
+     * place for a warning, so it is shown as a status message on the next
+     * page or content HumHub renders. The error itself is in the HumHub
+     * log (Administration > Information > Logging).
+     */
+    private static function warnTechnicalError(string $fileName): void
+    {
+        try {
+            if (!Yii::$app instanceof \yii\web\Application || !Yii::$app->has('session')) {
+                return;
+            }
+            Yii::$app->getView()->warn(Yii::t('MetadataCleanerModule.base', 'The metadata of {fileName} could not be removed because of a technical error of the module or the server. The file was uploaded unchanged; the administrator can find the error in the log.', [
+                'fileName' => $fileName,
+            ]));
+        } catch (Throwable) {
+        }
     }
 
     private static function logFailure(?string $fileName, Throwable $e, Module $module, bool $rejected): void
