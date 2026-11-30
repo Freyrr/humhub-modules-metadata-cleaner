@@ -32,7 +32,7 @@ return [
     'Size after' => '清理后大小',
     'Size before' => '清理前大小',
     'Source' => '来源',
-    'The file {fileName} was rejected because its metadata could not be removed.' => '文件 {fileName} 已被拒绝，因为无法删除其元数据。',
+    'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.' => '文件 {fileName} 已被拒绝，因为无法删除其中包含的元数据。请先手动删除元数据，然后重新上传该文件。',
     'Uploaded at' => '上传时间',
     'Uploaded by' => '上传者',
     'Values can include the GPS position and other personal data: store them only if you need them.' => '这些值可能包含 GPS 位置和其他个人数据：仅在需要时保存。',

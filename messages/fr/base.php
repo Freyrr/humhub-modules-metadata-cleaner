@@ -32,7 +32,7 @@ return [
     'Size after' => 'Taille après',
     'Size before' => 'Taille avant',
     'Source' => 'Origine',
-    'The file {fileName} was rejected because its metadata could not be removed.' => 'Le fichier {fileName} a été refusé car ses métadonnées n’ont pas pu être supprimées.',
+    'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.' => 'Le fichier {fileName} a été refusé car les métadonnées qu’il contient n’ont pas pu être supprimées. Supprimez-les manuellement, puis téléversez à nouveau le fichier.',
     'Uploaded at' => 'Envoyé le',
     'Uploaded by' => 'Envoyé par',
     'Values can include the GPS position and other personal data: store them only if you need them.' => 'Les valeurs peuvent contenir la position GPS et d’autres données personnelles : ne les enregistrez que si vous en avez besoin.',

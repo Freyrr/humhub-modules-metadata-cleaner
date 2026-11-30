@@ -32,7 +32,7 @@ return [
     'Size after' => '',
     'Size before' => '',
     'Source' => '',
-    'The file {fileName} was rejected because its metadata could not be removed.' => '',
+    'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.' => '',
     'Uploaded at' => '',
     'Uploaded by' => '',
     'Values can include the GPS position and other personal data: store them only if you need them.' => '',

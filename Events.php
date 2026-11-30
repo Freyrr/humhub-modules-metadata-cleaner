@@ -393,7 +393,7 @@ class Events
 
     private static function rejectMessage(string $fileName): string
     {
-        return Yii::t('MetadataCleanerModule.base', 'The file {fileName} was rejected because its metadata could not be removed.', [
+        return Yii::t('MetadataCleanerModule.base', 'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.', [
             'fileName' => $fileName,
         ]);
     }
