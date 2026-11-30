@@ -6,6 +6,7 @@
 
 namespace metadataCleaner\unit;
 
+use humhub\modules\file\models\File;
 use humhub\modules\metadataCleaner\jobs\BulkCleanJob;
 use humhub\modules\metadataCleaner\Module;
 use humhub\modules\metadataCleaner\services\BulkCleanService;
@@ -18,6 +19,16 @@ use Yii;
  */
 class BulkCleanJobTest extends HumHubDbTestCase
 {
+    protected function _before()
+    {
+        parent::_before();
+        // Something to process.
+        $file = new File();
+        $file->file_name = 'photo.jpg';
+        $file->save();
+        $file->setStoredFileContent(file_get_contents(codecept_data_dir('fixtures/plain.jpg')));
+    }
+
     protected function _after()
     {
         $this->service()->stop();
