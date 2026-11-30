@@ -16,6 +16,7 @@ Changelog
 - Fix: The log grid of the *Activity* tab scrolls horizontally on small screens instead of widening the page.
 - Chg: Digitally signed files left unchanged are logged at info level instead of as warnings, as skipping them is intended.
 - Chg: New integrity tests: every cleaned file, from the fixtures and from variants made on the fly (about 80 files of all formats), must still open in ffmpeg, ImageMagick, qpdf/poppler, LibreOffice or rsvg with exactly the same pixels, decoded audio/video or text.
+- Chg: New `docs/LICENCE.md` with the licence (AGPL-3.0-or-later), as in the official modules.
 - Chg: The asset bundle publishes only `resources/js`; unused Italian screenshots removed.
 
 1.0.1 (November 22, 2026)
