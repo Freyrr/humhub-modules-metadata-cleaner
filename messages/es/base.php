@@ -84,4 +84,6 @@ return [
     'Digitally signed PDF and Office files are never modified, so that their signature stays valid: their metadata is kept and they are counted as "Signed, not modified".' => 'Los archivos PDF y Office firmados digitalmente nunca se modifican, para que su firma siga siendo válida: sus metadatos se conservan y se cuentan como «Firmado, sin modificar».',
     'Signed, not modified' => 'Firmado, sin modificar',
     'Signed' => 'Firmados',
+    'Files stored before the module was enabled are not cleaned automatically. A background job cleans them in small batches, also after this page is closed; it can be paused, resumed or stopped at any time. It runs with the HumHub cron jobs (queue worker).' => 'Los archivos guardados antes de activar el módulo no se limpian automáticamente. Un proceso en segundo plano los limpia en pequeños lotes, también después de cerrar esta página; se puede pausar, reanudar o detener en cualquier momento. Se ejecuta con las tareas cron de HumHub (cola de trabajos).',
+    'No progress for a while: check that the HumHub cron jobs (queue worker) are running.' => 'Sin progreso desde hace un tiempo: comprueba que las tareas cron de HumHub (cola de trabajos) se estén ejecutando.',
 ];

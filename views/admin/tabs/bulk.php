@@ -14,7 +14,11 @@ $bulkPercent = $bulkState['total'] > 0 ? min(100, (int)round($bulkState['process
 ?>
 <div id="metadata-cleaner-bulk">
 <p class="text-body-secondary">
-    <?= Yii::t('MetadataCleanerModule.base', 'Files stored before the module was enabled are not cleaned automatically. A job cleans them in small batches while this page is open; it can be paused, resumed or stopped at any time.') ?>
+    <?php if (BulkCleanService::isPageDriven()) : ?>
+        <?= Yii::t('MetadataCleanerModule.base', 'Files stored before the module was enabled are not cleaned automatically. A job cleans them in small batches while this page is open; it can be paused, resumed or stopped at any time.') ?>
+    <?php else : ?>
+        <?= Yii::t('MetadataCleanerModule.base', 'Files stored before the module was enabled are not cleaned automatically. A background job cleans them in small batches, also after this page is closed; it can be paused, resumed or stopped at any time. It runs with the HumHub cron jobs (queue worker).') ?>
+    <?php endif; ?>
 </p>
 <div class="alert alert-warning">
     <?= Yii::t('MetadataCleanerModule.base', 'Cleaning rewrites the stored files and cannot be undone: make a backup of the file storage first.') ?>
@@ -52,5 +56,6 @@ $bulkPercent = $bulkState['total'] > 0 ? min(100, (int)round($bulkState['process
         <span><?= Yii::t('MetadataCleanerModule.base', 'Failed') ?>: <strong id="metadata-cleaner-bulk-failed">0</strong></span>
         <span class="text-body-secondary" id="metadata-cleaner-bulk-current"></span>
     </div>
+    <div class="alert alert-warning mt-2" id="metadata-cleaner-bulk-stalled" style="display: none;"></div>
 </div>
 </div>

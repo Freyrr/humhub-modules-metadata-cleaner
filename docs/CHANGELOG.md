@@ -1,6 +1,13 @@
 Changelog
 =========
 
+1.0.2 (November 30, 2026)
+--------------------------
+- Enh: The *Existing files* job runs in the HumHub background queue: it goes on after the settings page is closed, and large files no longer hit web request time limits. The tab warns when a running job makes no progress (cron jobs not running). With a synchronous queue driver the page still drives the job.
+- Fix: The log grid of the *Activity* tab scrolls horizontally on small screens instead of widening the page.
+- Chg: Digitally signed files left unchanged are logged at info level instead of as warnings, as skipping them is intended.
+- Chg: The asset bundle publishes only `resources/js`; unused Italian screenshots removed.
+
 1.0.1 (November 22, 2026)
 --------------------------
 - Fix: When the content of an existing file is replaced (new version, online editor, REST API) and cannot be cleaned, the file is no longer deleted in "Reject the file" mode: the content is kept and the error is logged. Rejecting applies to new uploads only.

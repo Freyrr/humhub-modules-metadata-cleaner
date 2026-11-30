@@ -298,7 +298,10 @@ class Events
             $rejected ? 'file rejected' : 'file kept unchanged',
             $e->getMessage(),
         );
-        if ($e instanceof CleanerException) {
+        if ($e instanceof SignedDocumentException) {
+            // Expected: signed documents are left unchanged on purpose.
+            Yii::info($message, 'metadata-cleaner');
+        } elseif ($e instanceof CleanerException) {
             Yii::warning($message, 'metadata-cleaner');
         } else {
             Yii::error($message . "\n" . $e, 'metadata-cleaner');

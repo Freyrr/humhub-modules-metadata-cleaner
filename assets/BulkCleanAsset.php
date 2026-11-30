@@ -16,12 +16,12 @@ class BulkCleanAsset extends AssetBundle
     /**
      * @inheritdoc
      */
-    public $sourcePath = '@metadata-cleaner/resources';
+    public $sourcePath = '@metadata-cleaner/resources/js';
 
     /**
      * @inheritdoc
      */
     public $js = [
-        'js/humhub.metadataCleaner.bulk.js',
+        'humhub.metadataCleaner.bulk.js',
     ];
 }
