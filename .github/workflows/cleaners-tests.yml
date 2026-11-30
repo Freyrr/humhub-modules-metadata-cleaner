@@ -21,8 +21,8 @@ jobs:
           extensions: gd, zlib, dom, mbstring, zip
           tools: composer
 
-      - name: Install exiftool, ffmpeg, ImageMagick and poppler (tests only)
-        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl ffmpeg imagemagick poppler-utils
+      - name: Install exiftool, ffmpeg, ImageMagick, poppler, qpdf, rsvg and LibreOffice (tests only)
+        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl ffmpeg imagemagick poppler-utils qpdf librsvg2-bin libxml2-utils libheif-plugin-libde265 libreoffice-writer-nogui libreoffice-calc-nogui
 
       - name: Install Codeception
         run: composer global require --no-interaction codeception/codeception:^5.1 codeception/module-asserts

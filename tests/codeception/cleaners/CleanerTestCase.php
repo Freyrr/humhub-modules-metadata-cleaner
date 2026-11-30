@@ -47,6 +47,14 @@ abstract class CleanerTestCase extends Unit
         return $path;
     }
 
+    /**
+     * Deletes the file after the test.
+     */
+    protected function registerTmp(string $path): void
+    {
+        $this->tmpFiles[] = $path;
+    }
+
     protected function requireExiftool(): void
     {
         $this->requireTool('exiftool -ver', 'exiftool');
