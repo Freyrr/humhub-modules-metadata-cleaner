@@ -79,6 +79,8 @@ final class AiffCleaner implements CleanerInterface
             return [$data, []];
         }
 
-        return [substr($out, 0, 4) . pack('N', strlen($out) - 8) . substr($out, 8), $removed];
+        // $out is "FORM" + form type + chunks: insert the FORM size, which
+        // counts everything after it (the form type included).
+        return ['FORM' . pack('N', strlen($out) - 4) . substr($out, 4), $removed];
     }
 }

@@ -4,6 +4,12 @@ Changelog
 1.0.2 (November 30, 2026)
 --------------------------
 - Enh: The *Existing files* job runs in the HumHub background queue: it goes on after the settings page is closed, and large files no longer hit web request time limits. The tab warns when a running job makes no progress (cron jobs not running). With a synchronous queue driver the page still drives the job.
+- Fix: Cleaned AIFF files lost their form type (`AIFF`/`AIFC`) and could not be played.
+- Enh: An error of the module or the server (a bug, a temporary file that cannot be written, a missing PHP extension) never rejects an upload any more, also in "Reject the file" mode: the file is stored as uploaded. Only files the cleaners recognise but cannot clean follow that setting.
+- Enh: Every cleaned file must still be detected as the same type and not be empty; otherwise the original content is put back. Any error while cleaning restores the original.
+- Enh: The event handlers can no longer let an error escape to HumHub, even one raised while handling another error.
+- Enh: The memory limit for formats cleaned in memory also takes the free PHP memory into account, so large files are passed or rejected instead of ending the request with a fatal error; uploads get at least 300 seconds for cleaning.
+- Enh: When writing a cleaned stored file to the storage fails, the original content is written back.
 - Fix: The log grid of the *Activity* tab scrolls horizontally on small screens instead of widening the page.
 - Chg: Digitally signed files left unchanged are logged at info level instead of as warnings, as skipping them is intended.
 - Chg: The asset bundle publishes only `resources/js`; unused Italian screenshots removed.

@@ -22,16 +22,16 @@ final class FilePatcher
     {
         $tmp = @tempnam(dirname($path), '.mdc');
         if ($tmp === false) {
-            throw new CleanerException('Cannot create temporary file.');
+            throw new InternalErrorException('Cannot create temporary file.');
         }
         try {
             if (!@copy($path, $tmp)) {
-                throw new CleanerException('Cannot copy file.');
+                throw new InternalErrorException('Cannot copy file.');
             }
             $size = filesize($tmp);
             $fh = @fopen($tmp, 'r+b');
             if ($fh === false) {
-                throw new CleanerException('Cannot open temporary file.');
+                throw new InternalErrorException('Cannot open temporary file.');
             }
             try {
                 ksort($patches);
@@ -41,7 +41,7 @@ final class FilePatcher
                         throw new CleanerException('Patch outside of the file.');
                     }
                     if (fseek($fh, $offset) !== 0) {
-                        throw new CleanerException('Cannot seek in file.');
+                        throw new InternalErrorException('Cannot seek in file.');
                     }
                     is_int($patch) ? self::writeZeros($fh, $patch) : self::write($fh, $patch);
                 }
@@ -54,7 +54,7 @@ final class FilePatcher
                 @chmod($tmp, $perms & 0777);
             }
             if (!@rename($tmp, $path)) {
-                throw new CleanerException('Cannot replace file.');
+                throw new InternalErrorException('Cannot replace file.');
             }
         } finally {
             if (is_file($tmp)) {
@@ -70,7 +70,7 @@ final class FilePatcher
     private static function write($fh, string $data): void
     {
         if (fwrite($fh, $data) !== strlen($data)) {
-            throw new CleanerException('Cannot write file.');
+            throw new InternalErrorException('Cannot write file.');
         }
     }
 

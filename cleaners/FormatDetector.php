@@ -106,7 +106,7 @@ final class FormatDetector
     {
         $fh = @fopen($path, 'rb');
         if ($fh === false) {
-            throw new CleanerException('Cannot read file.');
+            throw new InternalErrorException('Cannot read file.');
         }
         try {
             $head = (string)fread($fh, 64);

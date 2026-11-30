@@ -49,7 +49,7 @@ final class VideoCleaner implements CleanerInterface
     {
         $fh = @fopen($path, 'rb');
         if ($fh === false) {
-            throw new CleanerException('Cannot read file.');
+            throw new InternalErrorException('Cannot read file.');
         }
         try {
             $fileSize = (int)fstat($fh)['size'];

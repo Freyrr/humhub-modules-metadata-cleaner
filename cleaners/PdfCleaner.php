@@ -359,7 +359,7 @@ final class PdfCleaner implements CleanerInterface
             throw new CleanerException('Unsupported PDF stream filter.');
         }
         if (!function_exists('gzuncompress')) {
-            throw new CleanerException('The PHP zlib extension is needed for compressed PDF streams.');
+            throw new InternalErrorException('The PHP zlib extension is needed for compressed PDF streams.');
         }
         $decoded = @gzuncompress($raw, self::MAX_STREAM_BYTES);
         if ($decoded === false) {
@@ -379,7 +379,7 @@ final class PdfCleaner implements CleanerInterface
     public static function deflateToLength(string $data, int $length): string
     {
         if (!function_exists('deflate_init')) {
-            throw new CleanerException('The PHP zlib extension is needed for compressed PDF streams.');
+            throw new InternalErrorException('The PHP zlib extension is needed for compressed PDF streams.');
         }
         $context = deflate_init(ZLIB_ENCODING_RAW, ['level' => 9]);
         $compressed = deflate_add($context, $data, ZLIB_SYNC_FLUSH);

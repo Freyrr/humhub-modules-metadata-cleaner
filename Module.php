@@ -83,14 +83,14 @@ class Module extends \humhub\components\Module
 
     public function getCleanerService(): MetadataCleanerService
     {
-        return new MetadataCleanerService(
+        return Yii::createObject(MetadataCleanerService::class, [
             new CleanOptions(
                 keepOrientation: $this->getKeepOrientation(),
                 collectPayloads: $this->getLogMode() !== self::LOG_OFF,
                 maxMemoryFileBytes: $this->getMaxMemoryFileBytes(),
             ),
             $this->getEnabledFormats(),
-        );
+        ]);
     }
 
     /**

@@ -11,6 +11,7 @@ use humhub\modules\file\models\FileUpload;
 use humhub\modules\metadataCleaner\cleaners\CleanerException;
 use humhub\modules\metadataCleaner\cleaners\CleanResult;
 use humhub\modules\metadataCleaner\cleaners\FormatDetector;
+use humhub\modules\metadataCleaner\cleaners\InternalErrorException;
 use humhub\modules\metadataCleaner\cleaners\SignedDocumentException;
 use humhub\modules\metadataCleaner\models\MetadataLog;
 use humhub\modules\metadataCleaner\models\MetadataStats;
@@ -37,6 +38,9 @@ use yii\web\UploadedFile;
  */
 class Events
 {
+    /** Seconds an upload request gets for cleaning, at least. */
+    private const MIN_TIME_LIMIT = 300;
+
     /**
      * SHA1 of upload contents already handled by onFileUploadAfterValidate
      * in this request, so the stored-file event does not clean them again.
@@ -62,6 +66,20 @@ class Events
 
     public static function onFileUploadAfterValidate(Event $event): void
     {
+        // No error of this module may ever break an upload or the caller:
+        // whatever escapes the handler is logged and the file stays as it is.
+        try {
+            self::fileUploadAfterValidate($event);
+        } catch (Throwable $e) {
+            try {
+                Yii::error($e, 'metadata-cleaner');
+            } catch (Throwable) {
+            }
+        }
+    }
+
+    private static function fileUploadAfterValidate(Event $event): void
+    {
         $file = $event->sender;
         if (!$file instanceof FileUpload || $file->hasErrors() || !$file->uploadedFile instanceof UploadedFile) {
             return;
@@ -81,6 +99,12 @@ class Events
         }
 
         try {
+            // Cleaning a large video can take a while: give the request
+            // time for it rather than letting it end with a fatal timeout.
+            $timeLimit = (int)ini_get('max_execution_time');
+            if ($timeLimit > 0) {
+                @set_time_limit(max($timeLimit, self::MIN_TIME_LIMIT));
+            }
             $path = $file->uploadedFile->tempName;
             $sizeBefore = (int)@filesize($path);
             $result = $module->getCleanerService()->cleanPath($path);
@@ -95,9 +119,11 @@ class Events
             self::$handledUploads[$hash] = true;
             (new LogService($module))->recordUpload($file, $result, $sizeBefore, $size, $hash);
         } catch (Throwable $e) {
-            // A signed document is a valid file that must stay unchanged:
-            // it is never rejected.
-            $reject = $module->getOnError() === Module::ON_ERROR_REJECT && !$e instanceof SignedDocumentException;
+            // Only a file the cleaners cannot handle is rejected. A signed
+            // document is a valid file that must stay unchanged, and an
+            // error of the module or the server is never the user's fault:
+            // in both cases the file is stored as it was uploaded.
+            $reject = $module->getOnError() === Module::ON_ERROR_REJECT && self::isUncleanableFile($e);
             self::logFailure($file->file_name, $e, $module, $reject);
             try {
                 $format = self::detectFormat($file->uploadedFile->tempName);
@@ -116,6 +142,20 @@ class Events
     }
 
     public static function onAfterNewStoredFile(Event $event): void
+    {
+        // No error of this module may ever break an upload or the caller:
+        // whatever escapes the handler is logged and the file stays as it is.
+        try {
+            self::afterNewStoredFile($event);
+        } catch (Throwable $e) {
+            try {
+                Yii::error($e, 'metadata-cleaner');
+            } catch (Throwable) {
+            }
+        }
+    }
+
+    private static function afterNewStoredFile(Event $event): void
     {
         $file = $event->sender;
         if (!$file instanceof File) {
@@ -188,19 +228,36 @@ class Events
         if ($tmp === null) {
             return CleanResult::notHandled();
         }
+        // The original content, to write back when storing the cleaned
+        // content fails half way (the storage does not replace atomically).
+        $original = $tmp . '.orig';
+        if (!@link($tmp, $original) && !@copy($tmp, $original)) {
+            @unlink($tmp);
+            throw new InternalErrorException('Cannot keep a copy of the original file.');
+        }
         try {
             $result = $module->getCleanerService()->cleanPath($tmp);
             if ($result->changed) {
-                $file->getStore()->setByPath($tmp);
-                $file->updateAttributes([
-                    'hash_sha1' => sha1_file($tmp),
-                    'size' => filesize($tmp),
-                ]);
+                try {
+                    $file->getStore()->setByPath($tmp);
+                    $file->updateAttributes([
+                        'hash_sha1' => sha1_file($tmp),
+                        'size' => filesize($tmp),
+                    ]);
+                } catch (Throwable $e) {
+                    try {
+                        $file->getStore()->setByPath($original);
+                    } catch (Throwable $restoreError) {
+                        Yii::error($restoreError, 'metadata-cleaner');
+                    }
+                    throw new InternalErrorException('Cannot store the cleaned file; the original was written back: ' . $e->getMessage(), 0, $e);
+                }
             }
 
             return $result;
         } finally {
             @unlink($tmp);
+            @unlink($original);
         }
     }
 
@@ -220,7 +277,7 @@ class Events
     {
         $in = $file->getStore()->getContentStream();
         if (!is_resource($in)) {
-            throw new CleanerException('Cannot read file.');
+            throw new InternalErrorException('Cannot read file.');
         }
         $head = @stream_get_contents($in, 64);
         if (is_string($head)) {
@@ -249,13 +306,13 @@ class Events
         $tmp = tempnam(sys_get_temp_dir(), 'mdc');
         if ($tmp === false) {
             fclose($in);
-            throw new CleanerException('Cannot create temporary file.');
+            throw new InternalErrorException('Cannot create temporary file.');
         }
         $out = fopen($tmp, 'wb');
         if ($out === false) {
             fclose($in);
             @unlink($tmp);
-            throw new CleanerException('Cannot open temporary file.');
+            throw new InternalErrorException('Cannot open temporary file.');
         }
         if ($head !== false && $head !== '') {
             fwrite($out, $head);
@@ -268,6 +325,20 @@ class Events
     }
 
     public static function onCronDailyRun(Event $event): void
+    {
+        // No error of this module may ever break an upload or the caller:
+        // whatever escapes the handler is logged and the file stays as it is.
+        try {
+            self::cronDailyRun($event);
+        } catch (Throwable $e) {
+            try {
+                Yii::error($e, 'metadata-cleaner');
+            } catch (Throwable) {
+            }
+        }
+    }
+
+    private static function cronDailyRun(Event $event): void
     {
         $module = self::getModule();
         if ($module === null) {
@@ -290,6 +361,18 @@ class Events
         }
     }
 
+    /**
+     * True when the cleaners recognised the file but cannot clean it
+     * (damaged, unsupported structure, too large): the only case that
+     * follows the "When a file cannot be cleaned" setting.
+     */
+    public static function isUncleanableFile(Throwable $e): bool
+    {
+        return $e instanceof CleanerException
+            && !$e instanceof SignedDocumentException
+            && !$e instanceof InternalErrorException;
+    }
+
     private static function logFailure(?string $fileName, Throwable $e, Module $module, bool $rejected): void
     {
         $message = sprintf(
@@ -301,7 +384,7 @@ class Events
         if ($e instanceof SignedDocumentException) {
             // Expected: signed documents are left unchanged on purpose.
             Yii::info($message, 'metadata-cleaner');
-        } elseif ($e instanceof CleanerException) {
+        } elseif (self::isUncleanableFile($e)) {
             Yii::warning($message, 'metadata-cleaner');
         } else {
             Yii::error($message . "\n" . $e, 'metadata-cleaner');

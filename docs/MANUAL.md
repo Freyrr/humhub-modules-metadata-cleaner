@@ -11,7 +11,7 @@
 | Keep log entries for (days) | 30 | Older entries are deleted by the daily cron job. |
 | Keep statistics for (months) | 3 | Monthly statistics buckets older than this are deleted by the daily cron job. The two retention settings are grouped under *Data retention rules* in the form. |
 | Keep the photo orientation tag | yes | Keeps only the EXIF Orientation tag, so phone photos are not shown rotated. |
-| When a file cannot be cleaned | Accept the file unchanged | Or *Reject the file*: the upload fails with a message to the user. Applies to new uploads only: when the content of an existing file is replaced (a new version, a save from an online editor, the REST API...) or cleaned by the *Existing files* job, the file is never rejected or deleted; its content is kept unchanged and the error is logged. |
+| When a file cannot be cleaned | Accept the file unchanged | Or *Reject the file*: the upload fails with a message to the user. Only files the module recognises but cannot clean (damaged, unsupported structure, too large) are rejected; an error of the module or the server never rejects a file, which is then stored as uploaded. Applies to new uploads only: when the content of an existing file is replaced (a new version, a save from an online editor, the REST API...) or cleaned by the *Existing files* job, the file is never rejected or deleted; its content is kept unchanged and the error is logged. |
 
 ## What is removed
 
