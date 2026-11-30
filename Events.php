@@ -59,6 +59,15 @@ class Events
      */
     private static ?\WeakMap $handled = null;
 
+    /**
+     * Uploads left uncleaned by a technical error, by content hash. The
+     * user is warned only once HumHub has stored the file: when HumHub
+     * fails the upload itself, its own error message is enough.
+     *
+     * @var array<string, string> hash => file name
+     */
+    private static array $pendingWarnings = [];
+
     private static function handledMap(): \WeakMap
     {
         return self::$handled ??= new \WeakMap();
@@ -76,7 +85,9 @@ class Events
             } catch (Throwable) {
             }
             $file = $event->sender;
-            self::warnTechnicalError($file instanceof FileUpload ? (string)$file->file_name : '');
+            if ($file instanceof FileUpload) {
+                self::queueWarning($file);
+            }
         }
     }
 
@@ -128,7 +139,7 @@ class Events
             $reject = $module->getOnError() === Module::ON_ERROR_REJECT && self::isUncleanableFile($e);
             self::logFailure($file->file_name, $e, $module, $reject);
             if (!$reject && !$e instanceof SignedDocumentException && !self::isUncleanableFile($e)) {
-                self::warnTechnicalError((string)$file->file_name);
+                self::queueWarning($file);
             }
             try {
                 $format = self::detectFormat($file->uploadedFile->tempName);
@@ -177,6 +188,10 @@ class Events
         }
 
         $hash = (string)$file->hash_sha1;
+        if (isset(self::$pendingWarnings[$hash])) {
+            self::warnTechnicalError(self::$pendingWarnings[$hash]);
+            unset(self::$pendingWarnings[$hash]);
+        }
         if ((self::handledMap()[$file] ?? null) === $hash) {
             return;
         }
@@ -378,11 +393,23 @@ class Events
             && !$e instanceof InternalErrorException;
     }
 
+    private static function queueWarning(FileUpload $file): void
+    {
+        try {
+            $hash = sha1_file($file->uploadedFile->tempName);
+            if (is_string($hash)) {
+                self::$pendingWarnings[$hash] = (string)$file->file_name;
+            }
+        } catch (Throwable) {
+        }
+    }
+
     /**
      * Tells the uploading user that the file was stored with its metadata
      * because of a technical error. The upload response of HumHub has no
      * place for a warning, so it is shown as a status message on the next
-     * page or content HumHub renders. The error itself is in the HumHub
+     * page or content HumHub renders. It is only given for files HumHub
+     * stored: when HumHub fails the upload, its own error is enough. The error itself is in the HumHub
      * log (Administration > Information > Logging).
      */
     private static function warnTechnicalError(string $fileName): void

@@ -33,6 +33,7 @@ class EventsTest extends HumHubDbTestCase
         parent::_before();
         // Each test is one request: forget uploads handled by earlier tests.
         (new \ReflectionProperty(Events::class, 'handledUploads'))->setValue(null, []);
+        (new \ReflectionProperty(Events::class, 'pendingWarnings'))->setValue(null, []);
     }
 
     protected function _after()
@@ -133,6 +134,31 @@ class EventsTest extends HumHubDbTestCase
         $file->setStoredFileContent($content);
 
         $this->assertSame($content, File::findOne(['id' => $file->id])->getStore()->getContent());
+    }
+
+    /**
+     * The user is warned about a technical error only once HumHub stored
+     * the file; a rejected or failed upload gets HumHub's own message.
+     */
+    public function testTechnicalErrorWarningWaitsForTheStoredFile(): void
+    {
+        $this->failCleaningWith(new \TypeError('A bug.'));
+        $upload = $this->upload('meta-plain.jpg', 'image/jpeg');
+        $this->assertTrue($upload->validate());
+        $pending = new \ReflectionProperty(Events::class, 'pendingWarnings');
+        $this->assertSame([sha1_file($upload->uploadedFile->tempName) => 'meta-plain.jpg'], $pending->getValue());
+
+        $file = $this->prepareFile();
+        $file->setStoredFileContent(file_get_contents($upload->uploadedFile->tempName));
+
+        $this->assertSame([], $pending->getValue(), 'warned once the file is stored');
+    }
+
+    public function testNoWarningForBrokenFileOrSignedDocument(): void
+    {
+        $this->upload('broken.jpg', 'image/jpeg')->validate();
+
+        $this->assertSame([], (new \ReflectionProperty(Events::class, 'pendingWarnings'))->getValue());
     }
 
     public function testNewStoredContentIsCleaned(): void
