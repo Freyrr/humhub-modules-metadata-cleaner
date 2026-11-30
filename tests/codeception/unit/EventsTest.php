@@ -8,6 +8,7 @@ namespace metadataCleaner\unit;
 
 use humhub\modules\file\models\File;
 use humhub\modules\file\models\FileUpload;
+use humhub\modules\metadataCleaner\cleaners\InternalErrorException;
 use humhub\modules\metadataCleaner\Events;
 use humhub\modules\metadataCleaner\models\MetadataLog;
 use humhub\modules\metadataCleaner\models\MetadataStats;
@@ -32,6 +33,7 @@ class EventsTest extends HumHubDbTestCase
         parent::_before();
         // Each test is one request: forget uploads handled by earlier tests.
         (new \ReflectionProperty(Events::class, 'handledUploads'))->setValue(null, []);
+        (new \ReflectionProperty(Events::class, 'pendingWarnings'))->setValue(null, []);
     }
 
     protected function _after()
@@ -41,6 +43,7 @@ class EventsTest extends HumHubDbTestCase
         }
         $this->tmpFiles = [];
         $this->module()->settings->delete('onError');
+        Yii::$container->clear(MetadataCleanerService::class);
         parent::_after();
     }
 
@@ -89,6 +92,75 @@ class EventsTest extends HumHubDbTestCase
         $this->assertSame(1, MetadataStats::summary()['byFormat']['pdf']['signed'] ?? null);
     }
 
+    /**
+     * An error of the module or the server is never a reason to reject:
+     * the file is stored as uploaded, also in reject mode.
+     */
+    public function testModuleErrorNeverRejectsTheUpload(): void
+    {
+        $this->module()->settings->set('onError', Module::ON_ERROR_REJECT);
+        foreach ([new \TypeError('A bug.'), new InternalErrorException('Disk full.'), new \ErrorException('Undefined array key 3')] as $error) {
+            $this->failCleaningWith($error);
+            $upload = $this->upload('meta-plain.jpg', 'image/jpeg');
+            $before = file_get_contents($upload->uploadedFile->tempName);
+
+            $this->assertTrue($upload->validate(), get_class($error) . ' must not reject the upload');
+            $this->assertSame($before, file_get_contents($upload->uploadedFile->tempName));
+        }
+    }
+
+    /**
+     * Even an error raised while handling a cleaning error (here: reading
+     * the settings) leaves the upload accepted and unchanged.
+     */
+    public function testErrorWhileHandlingAnErrorDoesNotBreakTheUpload(): void
+    {
+        Yii::$container->set(MetadataCleanerService::class, static function () {
+            throw new \RuntimeException('Cannot even build the service.');
+        });
+        $upload = $this->upload('meta-plain.jpg', 'image/jpeg');
+        $before = file_get_contents($upload->uploadedFile->tempName);
+
+        $this->assertTrue($upload->validate());
+        $this->assertSame($before, file_get_contents($upload->uploadedFile->tempName));
+    }
+
+    public function testModuleErrorKeepsStoredContent(): void
+    {
+        $file = $this->prepareFile();
+        $this->failCleaningWith(new \TypeError('A bug.'));
+        $content = file_get_contents($this->fixture('meta-plain.jpg'));
+
+        $file->setStoredFileContent($content);
+
+        $this->assertSame($content, File::findOne(['id' => $file->id])->getStore()->getContent());
+    }
+
+    /**
+     * The user is warned about a technical error only once HumHub stored
+     * the file; a rejected or failed upload gets HumHub's own message.
+     */
+    public function testTechnicalErrorWarningWaitsForTheStoredFile(): void
+    {
+        $this->failCleaningWith(new \TypeError('A bug.'));
+        $upload = $this->upload('meta-plain.jpg', 'image/jpeg');
+        $this->assertTrue($upload->validate());
+        $pending = new \ReflectionProperty(Events::class, 'pendingWarnings');
+        $this->assertSame([sha1_file($upload->uploadedFile->tempName) => 'meta-plain.jpg'], $pending->getValue());
+
+        $file = $this->prepareFile();
+        $file->setStoredFileContent(file_get_contents($upload->uploadedFile->tempName));
+
+        $this->assertSame([], $pending->getValue(), 'warned once the file is stored');
+    }
+
+    public function testNoWarningForBrokenFileOrSignedDocument(): void
+    {
+        $this->upload('broken.jpg', 'image/jpeg')->validate();
+
+        $this->assertSame([], (new \ReflectionProperty(Events::class, 'pendingWarnings'))->getValue());
+    }
+
     public function testNewStoredContentIsCleaned(): void
     {
         $file = $this->prepareFile();
@@ -124,6 +196,21 @@ class EventsTest extends HumHubDbTestCase
             'file_guid' => $file->guid,
             'status' => MetadataLog::STATUS_PASSED,
         ])->exists(), 'the failure is logged and the file kept');
+    }
+
+    private function failCleaningWith(\Throwable $error): void
+    {
+        Yii::$container->set(MetadataCleanerService::class, static fn() => new class ($error) extends MetadataCleanerService {
+            public function __construct(private readonly \Throwable $error)
+            {
+                parent::__construct();
+            }
+
+            public function cleanPath(string $path): \humhub\modules\metadataCleaner\cleaners\CleanResult
+            {
+                throw $this->error;
+            }
+        });
     }
 
     private function module(): Module

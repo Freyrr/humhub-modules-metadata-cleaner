@@ -118,7 +118,7 @@ final class IsoBmff
             return '';
         }
         if (fseek($fh, $offset) !== 0) {
-            throw new CleanerException('Cannot seek in file.');
+            throw new InternalErrorException('Cannot seek in file.');
         }
         $data = '';
         while (strlen($data) < $length) {

@@ -9,6 +9,7 @@ use humhub\modules\metadataCleaner\assets\BulkCleanAsset;
 use humhub\modules\metadataCleaner\models\ConfigureForm;
 use humhub\modules\metadataCleaner\models\MetadataLogSearch;
 use humhub\modules\metadataCleaner\models\MetadataStats;
+use humhub\modules\metadataCleaner\services\BulkCleanService;
 use humhub\widgets\bootstrap\Tabs;
 use yii\data\ActiveDataProvider;
 use yii\helpers\Url;
@@ -65,6 +66,9 @@ $this->registerJsConfig('metadataCleaner.bulk', [
     'controlUrl' => Url::to(['bulk-clean']),
     'stepUrl' => Url::to(['bulk-clean-step']),
     'state' => $bulkState,
+    'pageDriven' => BulkCleanService::isPageDriven(),
+    'pollInterval' => 3000,
+    'stalledText' => Yii::t('MetadataCleanerModule.base', 'No progress for a while: check that the HumHub cron jobs (queue worker) are running.'),
     'tabBulkLabel' => Yii::t('MetadataCleanerModule.base', 'Existing files'),
     'labels' => [
         'idle' => Yii::t('MetadataCleanerModule.base', 'Ready'),

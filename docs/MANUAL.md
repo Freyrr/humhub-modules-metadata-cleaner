@@ -11,7 +11,7 @@
 | Keep log entries for (days) | 30 | Older entries are deleted by the daily cron job. |
 | Keep statistics for (months) | 3 | Monthly statistics buckets older than this are deleted by the daily cron job. The two retention settings are grouped under *Data retention rules* in the form. |
 | Keep the photo orientation tag | yes | Keeps only the EXIF Orientation tag, so phone photos are not shown rotated. |
-| When a file cannot be cleaned | Accept the file unchanged | Or *Reject the file*: the upload fails with a message to the user. Applies to new uploads only: when the content of an existing file is replaced (a new version, a save from an online editor, the REST API...) or cleaned by the *Existing files* job, the file is never rejected or deleted; its content is kept unchanged and the error is logged. |
+| When a file cannot be cleaned | Accept the file unchanged | Or *Reject the file*: the upload fails with a message to the user. Only files the module recognises but cannot clean (damaged, unsupported structure, too large) are rejected; an error of the module or the server never rejects a file, which is then stored as uploaded: the user gets a warning that the metadata could not be removed, and the error is written to the HumHub log (*Administration > Information > Logging*). Applies to new uploads only: when the content of an existing file is replaced (a new version, a save from an online editor, the REST API...) or cleaned by the *Existing files* job, the file is never rejected or deleted; its content is kept unchanged and the error is logged. |
 
 ## What is removed
 
@@ -96,7 +96,7 @@ The settings page is split into three tabs: *Settings* (the form below), *Existi
 
 Files uploaded **before** the module was enabled are not touched automatically. Two ways to clean them retroactively:
 
-- **Admin UI** — the *Existing files* tab of the module settings page runs a job in small batches while the page is open, with **Start**, **Pause**, **Resume** and **Stop** buttons, live counters and an optional *Dry run* that only reports what would change. A real run asks for confirmation first. The job state is kept in the module settings, so closing the page pauses the work without losing progress; reopening the page continues while the job runs.
+- **Admin UI** — the *Existing files* tab of the module settings page starts a job with **Start**, **Pause**, **Resume** and **Stop** buttons, live counters and an optional *Dry run* that only reports what would change. A real run asks for confirmation first. The job runs in the HumHub background queue in batches of 15 files, so it goes on after the page is closed and large videos do not hit web request time limits; it needs the HumHub cron jobs (queue worker) to be running, and the tab shows a warning when a running job has made no progress for 15 minutes. When the queue is configured to run jobs inside the web request (the `Sync` or `Instant` driver, mostly on development systems), the page itself drives the batches while it is open, and closing it pauses the work without losing progress.
 - **Console** — `php yii metadata-cleaner/clean` processes every stored file in one run (see below).
 
 > **Make a backup first.** A real run rewrites the stored files of the enabled types and cannot be undone. Back up the file storage (`uploads/file`) before you start, and use *Dry run* to see what would change. Files that cannot be cleaned are left as they are and logged; they are never deleted.

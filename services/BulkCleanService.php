@@ -11,18 +11,23 @@ use humhub\modules\file\models\FileHistory;
 use humhub\modules\metadataCleaner\cleaners\CleanResult;
 use humhub\modules\metadataCleaner\cleaners\SignedDocumentException;
 use humhub\modules\metadataCleaner\Events;
+use humhub\modules\metadataCleaner\jobs\BulkCleanJob;
 use humhub\modules\metadataCleaner\models\MetadataLog;
 use humhub\modules\metadataCleaner\Module;
-use humhub\modules\metadataCleaner\services\MetadataCleanerService;
+use humhub\modules\queue\driver\Instant;
 use Throwable;
 use Yii;
+use yii\queue\sync\Queue as SyncQueue;
 
 /**
  * Retroactive cleaning of files stored before the module was enabled.
  *
  * The job state lives in the module settings so it survives across
- * requests: the admin UI drives it chunk by chunk through
- * {@see process()}, which keeps every request short.
+ * requests. The batches run in the HumHub background queue
+ * ({@see BulkCleanJob}), so the work goes on when the settings page is
+ * closed and large files do not hit web request time limits. When the
+ * queue runs jobs inside the web request (synchronous drivers), the admin
+ * page drives the job batch by batch through {@see process()} instead.
  */
 class BulkCleanService
 {
@@ -36,6 +41,9 @@ class BulkCleanService
 
     private const SETTING_KEY = 'bulkCleanJob';
 
+    /** Seconds without progress after which a queued job counts as stalled. */
+    public const STALLED_AFTER = 900;
+
     public function __construct(private readonly Module $module)
     {
     }
@@ -43,12 +51,16 @@ class BulkCleanService
     /**
      * Current job state. Missing or malformed settings yield an idle state.
      *
-     * @return array{status:string,dryRun:bool,lastId:int,total:int,processed:int,cleaned:int,unchanged:int,skipped:int,failed:int,currentFile:string|null,startedAt:string|null,updatedAt:string|null}
+     * runId changes on every start, token on every start and resume.
+     *
+     * @return array{status:string,runId:string,token:string,dryRun:bool,lastId:int,total:int,processed:int,cleaned:int,unchanged:int,skipped:int,failed:int,currentFile:string|null,startedAt:string|null,updatedAt:string|null}
      */
     public function state(): array
     {
         $state = [
             'status' => self::STATUS_IDLE,
+            'runId' => '',
+            'token' => '',
             'dryRun' => false,
             'lastId' => 0,
             'total' => 0,
@@ -63,7 +75,9 @@ class BulkCleanService
         ];
 
         try {
-            $saved = json_decode((string)$this->module->settings->get(self::SETTING_KEY, ''), true);
+            // Read from the database: the queue worker and the web requests
+            // are separate processes and must see each other's changes.
+            $saved = json_decode((string)$this->module->settings->getUncached(self::SETTING_KEY, ''), true);
             if (is_array($saved)) {
                 foreach ($state as $key => $default) {
                     if (array_key_exists($key, $saved)) {
@@ -75,6 +89,8 @@ class BulkCleanService
         }
 
         $state['dryRun'] = (bool)$state['dryRun'];
+        $state['runId'] = (string)$state['runId'];
+        $state['token'] = (string)$state['token'];
         foreach (['lastId', 'total', 'processed', 'cleaned', 'unchanged', 'skipped', 'failed'] as $key) {
             $state[$key] = max(0, (int)$state[$key]);
         }
@@ -104,6 +120,8 @@ class BulkCleanService
         $now = date('Y-m-d H:i:s');
         $state = array_merge($state, [
             'status' => self::STATUS_RUNNING,
+            'runId' => self::newToken(),
+            'token' => self::newToken(),
             'dryRun' => $dryRun,
             'lastId' => 0,
             'total' => $total,
@@ -117,6 +135,7 @@ class BulkCleanService
             'updatedAt' => $now,
         ]);
         $this->save($state);
+        $this->dispatch($state);
 
         return $state;
     }
@@ -144,8 +163,11 @@ class BulkCleanService
         $state = $this->state();
         if ($state['status'] === self::STATUS_PAUSED) {
             $state['status'] = self::STATUS_RUNNING;
+            // Jobs of the paused run still in the queue end without work.
+            $state['token'] = self::newToken();
             $state['updatedAt'] = date('Y-m-d H:i:s');
             $this->save($state);
+            $this->dispatch($state);
         }
 
         return $state;
@@ -168,15 +190,60 @@ class BulkCleanService
     }
 
     /**
-     * Processes up to CHUNK_SIZE files when the job is running.
-     * Safe to call repeatedly (AJAX polling); does nothing when paused/idle/done.
+     * True when the queue runs jobs inside the current request: the admin
+     * page then drives the job batch by batch, as a queued chain would run
+     * every batch in a single web request.
+     */
+    public static function isPageDriven(): bool
+    {
+        try {
+            $queue = Yii::$app->get('queue', false);
+        } catch (Throwable) {
+            return true;
+        }
+
+        return $queue === null || $queue instanceof SyncQueue || $queue instanceof Instant;
+    }
+
+    /**
+     * True when a queued job has made no progress for a long time, which
+     * usually means the HumHub cron jobs (queue worker) are not running.
+     */
+    public static function isStalled(array $state): bool
+    {
+        if ($state['status'] !== self::STATUS_RUNNING || self::isPageDriven()) {
+            return false;
+        }
+        $updated = strtotime((string)$state['updatedAt']);
+
+        return $updated !== false && time() - $updated > self::STALLED_AFTER;
+    }
+
+    /**
+     * Runs one batch for the queued job with the given token and queues
+     * the next batch while the job is still running.
+     */
+    public function processQueued(string $token): array
+    {
+        $state = $this->process(self::CHUNK_SIZE, $token);
+        if ($state['status'] === self::STATUS_RUNNING && $state['token'] === $token) {
+            $this->dispatch($state);
+        }
+
+        return $state;
+    }
+
+    /**
+     * Processes up to $limit files when the job is running.
+     * Safe to call repeatedly; does nothing when paused/idle/done, or when
+     * $token is given and does not match the current run.
      *
      * @return array the updated state
      */
-    public function process(int $limit = self::CHUNK_SIZE): array
+    public function process(int $limit = self::CHUNK_SIZE, ?string $token = null): array
     {
         $state = $this->state();
-        if ($state['status'] !== self::STATUS_RUNNING) {
+        if ($state['status'] !== self::STATUS_RUNNING || ($token !== null && $state['token'] !== $token)) {
             return $state;
         }
 
@@ -218,6 +285,20 @@ class BulkCleanService
             $state['status'] = self::STATUS_DONE;
             $state['currentFile'] = null;
         }
+
+        // The admin may have paused, resumed, stopped or restarted the job
+        // while this batch ran: keep that decision.
+        $latest = $this->state();
+        if ($latest['runId'] !== $state['runId'] || $latest['status'] === self::STATUS_IDLE) {
+            return $latest;
+        }
+        if ($latest['status'] !== self::STATUS_RUNNING || $latest['token'] !== $state['token']) {
+            if ($state['status'] !== self::STATUS_DONE) {
+                $state['status'] = $latest['status'];
+            }
+            $state['token'] = $latest['token'];
+        }
+
         $state['updatedAt'] = date('Y-m-d H:i:s');
         $this->save($state);
 
@@ -269,6 +350,26 @@ class BulkCleanService
         } finally {
             @unlink($tmp);
         }
+    }
+
+    /**
+     * Queues the next batch, unless the admin page drives the job.
+     */
+    private function dispatch(array $state): void
+    {
+        if (self::isPageDriven()) {
+            return;
+        }
+        try {
+            Yii::$app->queue->push(new BulkCleanJob(['token' => $state['token']]));
+        } catch (Throwable $e) {
+            Yii::error($e, 'metadata-cleaner');
+        }
+    }
+
+    private static function newToken(): string
+    {
+        return bin2hex(random_bytes(8));
     }
 
     private function save(array $state): void

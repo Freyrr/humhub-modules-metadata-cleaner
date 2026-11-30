@@ -32,7 +32,7 @@ return [
     'Size after' => '清理后大小',
     'Size before' => '清理前大小',
     'Source' => '来源',
-    'The file {fileName} was rejected because its metadata could not be removed.' => '文件 {fileName} 已被拒绝，因为无法删除其元数据。',
+    'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.' => '文件 {fileName} 已被拒绝，因为无法删除其中包含的元数据。请先手动删除元数据，然后重新上传该文件。',
     'Uploaded at' => '上传时间',
     'Uploaded by' => '上传者',
     'Values can include the GPS position and other personal data: store them only if you need them.' => '这些值可能包含 GPS 位置和其他个人数据：仅在需要时保存。',
@@ -84,4 +84,7 @@ return [
     'Digitally signed PDF and Office files are never modified, so that their signature stays valid: their metadata is kept and they are counted as "Signed, not modified".' => '带有数字签名的 PDF 和 Office 文件永远不会被修改，以保持签名有效：其元数据会被保留，并计为“已签名，未修改”。',
     'Signed, not modified' => '已签名，未修改',
     'Signed' => '已签名',
+    'Files stored before the module was enabled are not cleaned automatically. A background job cleans them in small batches, also after this page is closed; it can be paused, resumed or stopped at any time. It runs with the HumHub cron jobs (queue worker).' => '模块启用前存储的文件不会被自动清理。后台任务会分小批清理这些文件，关闭本页面后也会继续；可随时暂停、继续或停止。它依赖 HumHub 的定时任务（队列处理程序）运行。',
+    'No progress for a while: check that the HumHub cron jobs (queue worker) are running.' => '已有一段时间没有进展：请检查 HumHub 的定时任务（队列处理程序）是否在运行。',
+    'The metadata of {fileName} could not be removed because of a technical error of the module or the server. The file was uploaded unchanged; the administrator can find the error in the log.' => '由于模块或服务器的技术错误，无法删除 {fileName} 的元数据。文件已按原样上传；管理员可以在日志中查看该错误。',
 ];

@@ -32,7 +32,7 @@ return [
     'Size after' => 'Tamanho depois',
     'Size before' => 'Tamanho antes',
     'Source' => 'Origem',
-    'The file {fileName} was rejected because its metadata could not be removed.' => 'O ficheiro {fileName} foi rejeitado porque não foi possível remover os seus metadados.',
+    'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.' => 'O ficheiro {fileName} foi rejeitado porque não foi possível remover os metadados que contém. Remova os metadados manualmente e carregue o ficheiro novamente.',
     'Uploaded at' => 'Carregado em',
     'Uploaded by' => 'Carregado por',
     'Values can include the GPS position and other personal data: store them only if you need them.' => 'Os valores podem incluir a posição GPS e outros dados pessoais: guarde-os apenas se precisar deles.',
@@ -84,4 +84,7 @@ return [
     'Digitally signed PDF and Office files are never modified, so that their signature stays valid: their metadata is kept and they are counted as "Signed, not modified".' => 'Os ficheiros PDF e Office assinados digitalmente nunca são modificados, para que a assinatura continue válida: os seus metadados são mantidos e são contados como «Assinado, não modificado».',
     'Signed, not modified' => 'Assinado, não modificado',
     'Signed' => 'Assinados',
+    'Files stored before the module was enabled are not cleaned automatically. A background job cleans them in small batches, also after this page is closed; it can be paused, resumed or stopped at any time. It runs with the HumHub cron jobs (queue worker).' => 'Os ficheiros guardados antes da ativação do módulo não são limpos automaticamente. Uma tarefa em segundo plano limpa-os em pequenos lotes, mesmo depois de fechar esta página; pode ser pausada, retomada ou parada a qualquer momento. É executada com as tarefas cron do HumHub (fila de tarefas).',
+    'No progress for a while: check that the HumHub cron jobs (queue worker) are running.' => 'Sem progresso há algum tempo: verifique se as tarefas cron do HumHub (fila de tarefas) estão em execução.',
+    'The metadata of {fileName} could not be removed because of a technical error of the module or the server. The file was uploaded unchanged; the administrator can find the error in the log.' => 'Não foi possível remover os metadados de {fileName} devido a um erro técnico do módulo ou do servidor. O ficheiro foi carregado sem alterações; o administrador encontra o erro no registo.',
 ];

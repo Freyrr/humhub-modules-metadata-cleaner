@@ -49,6 +49,7 @@ def shoot(driver, out):
 
 def run(hh_lang, out_dir):
     cfg = LANGS[hh_lang]
+    out_dir.mkdir(parents=True, exist_ok=True)
     set_user_language(hh_lang)
     o = Options()
     o.binary_location = CHROME
@@ -93,6 +94,6 @@ def run(hh_lang, out_dir):
 
 
 if __name__ == '__main__':
-    shots = REPO / 'resources' / 'screenshots'
-    run('en', shots)
-    run('it', shots / 'it')
+    run('en', REPO / 'resources' / 'screenshots')
+    # Italian screenshots are for review only: they are not shipped with the module.
+    run('it', REPO / 'tests' / 'codeception' / '_output' / 'screenshots' / 'it')

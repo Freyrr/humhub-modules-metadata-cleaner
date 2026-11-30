@@ -43,6 +43,8 @@ $formatSize = static function ($before, $after) {
 <?= GridView::widget([
     'dataProvider' => $dataProvider,
     'filterModel' => $searchModel,
+    // Scrolls horizontally on small screens instead of widening the page.
+    'options' => ['class' => 'grid-view table-responsive'],
     'tableOptions' => ['class' => 'table table-hover'],
     'columns' => [
         [

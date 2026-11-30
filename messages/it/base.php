@@ -32,7 +32,7 @@ return [
     'Size after' => 'Dimensione dopo',
     'Size before' => 'Dimensione prima',
     'Source' => 'Origine',
-    'The file {fileName} was rejected because its metadata could not be removed.' => 'Il file {fileName} è stato rifiutato perché non è stato possibile toglierne i metadati.',
+    'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.' => 'Il file {fileName} è stato scartato perché non è stato possibile rimuovere i metadati presenti. Si consiglia di rimuoverli manualmente e di caricarlo di nuovo.',
     'Uploaded at' => 'Caricato il',
     'Uploaded by' => 'Caricato da',
     'Values can include the GPS position and other personal data: store them only if you need them.' => 'I valori possono contenere la posizione GPS e altri dati personali: salvali solo se ti servono davvero.',
@@ -84,4 +84,7 @@ return [
     'Digitally signed PDF and Office files are never modified, so that their signature stays valid: their metadata is kept and they are counted as "Signed, not modified".' => 'I file PDF e Office firmati digitalmente non vengono mai modificati, così la firma resta valida: i loro metadati restano e vengono contati come "Firmato, non modificato".',
     'Signed, not modified' => 'Firmato, non modificato',
     'Signed' => 'Firmati',
+    'Files stored before the module was enabled are not cleaned automatically. A background job cleans them in small batches, also after this page is closed; it can be paused, resumed or stopped at any time. It runs with the HumHub cron jobs (queue worker).' => 'I file archiviati prima dell\'attivazione del modulo non vengono puliti automaticamente. Un processo in background li elabora in piccoli lotti, anche dopo la chiusura di questa pagina; può essere messo in pausa, ripreso o interrotto in qualsiasi momento. Funziona con i cron job di HumHub (coda dei processi).',
+    'No progress for a while: check that the HumHub cron jobs (queue worker) are running.' => 'Nessun avanzamento da un po\' di tempo: verifica che i cron job di HumHub (coda dei processi) siano in esecuzione.',
+    'The metadata of {fileName} could not be removed because of a technical error of the module or the server. The file was uploaded unchanged; the administrator can find the error in the log.' => 'Non è stato possibile rimuovere i metadati di {fileName} a causa di un errore tecnico del modulo o del server. Il file è stato caricato senza modifiche; l\'amministratore trova l\'errore nel log.',
 ];

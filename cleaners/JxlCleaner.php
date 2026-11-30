@@ -11,7 +11,8 @@ namespace humhub\modules\metadataCleaner\cleaners;
  *
  * Removed: "Exif", "xml " (XMP), "jumb" (JUMBF metadata, where C2PA lives)
  * and "brob" boxes whose payload is a brotli-compressed metadata box.
- * Each box is replaced by a "free" box of the same size, so no offset changes.
+ * The boxes are cut out of the file (the container holds no offsets), and
+ * so are "free" boxes that still hold data.
  * A bare codestream (no container) has no metadata and is left as it is.
  */
 final class JxlCleaner implements CleanerInterface
@@ -30,7 +31,7 @@ final class JxlCleaner implements CleanerInterface
     {
         $fh = @fopen($path, 'rb');
         if ($fh === false) {
-            throw new CleanerException('Cannot read file.');
+            throw new InternalErrorException('Cannot read file.');
         }
         try {
             $fileSize = (int)fstat($fh)['size'];
@@ -49,7 +50,7 @@ final class JxlCleaner implements CleanerInterface
         if ($patches === []) {
             return new CleanResult(FormatDetector::FORMAT_JPEG, false, $removed);
         }
-        $this->applyPatches($path, $patches);
+        $this->dropBoxes($path, $patches);
 
         return new CleanResult(FormatDetector::FORMAT_JPEG, true, $removed);
     }
@@ -94,20 +95,28 @@ final class JxlCleaner implements CleanerInterface
     }
 
     /**
+     * Cuts the boxes out of the file. The JPEG XL container holds no file
+     * offsets, so the remaining boxes need no change. Turning them into
+     * "free" boxes instead would keep the size, but some decoders (ffmpeg)
+     * then no longer recognise the file as JPEG XL.
+     *
      * @param array<int, array{size: int, large: bool}> $patches
      */
-    private function applyPatches(string $path, array $patches): void
+    private function dropBoxes(string $path, array $patches): void
     {
-        $writes = [];
+        ksort($patches);
+        $ranges = [];
+        $pos = 0;
         foreach ($patches as $offset => $patch) {
-            $header = $patch['large']
-                ? pack('N', 1) . 'free' . pack('J', $patch['size'])
-                : pack('N', $patch['size']) . 'free';
-            $writes[$offset] = $header;
-            if ($patch['size'] > strlen($header)) {
-                $writes[$offset + strlen($header)] = $patch['size'] - strlen($header);
+            if ($offset > $pos) {
+                $ranges[] = [$pos, $offset - $pos];
             }
+            $pos = $offset + $patch['size'];
         }
-        FilePatcher::apply($path, $writes);
+        $size = (int)filesize($path);
+        if ($size > $pos) {
+            $ranges[] = [$pos, $size - $pos];
+        }
+        FileIo::keepRanges($path, $ranges);
     }
 }

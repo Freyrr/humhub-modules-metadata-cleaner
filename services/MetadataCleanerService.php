@@ -16,6 +16,7 @@ use humhub\modules\metadataCleaner\cleaners\FlacCleaner;
 use humhub\modules\metadataCleaner\cleaners\FormatDetector;
 use humhub\modules\metadataCleaner\cleaners\GifCleaner;
 use humhub\modules\metadataCleaner\cleaners\HeifCleaner;
+use humhub\modules\metadataCleaner\cleaners\InternalErrorException;
 use humhub\modules\metadataCleaner\cleaners\Jp2Cleaner;
 use humhub\modules\metadataCleaner\cleaners\JpegCleaner;
 use humhub\modules\metadataCleaner\cleaners\JxlCleaner;
@@ -30,6 +31,7 @@ use humhub\modules\metadataCleaner\cleaners\SvgCleaner;
 use humhub\modules\metadataCleaner\cleaners\TiffCleaner;
 use humhub\modules\metadataCleaner\cleaners\VideoCleaner;
 use humhub\modules\metadataCleaner\cleaners\WebpCleaner;
+use Throwable;
 
 /**
  * Picks the cleaner for a file and runs it. Has no HumHub dependency, so it
@@ -66,12 +68,25 @@ class MetadataCleanerService
     }
 
     /**
+     * Share of the free PHP memory a memory-bound cleaner may use for the
+     * file itself: the cleaners hold the file and the cleaned copy, plus
+     * some working data.
+     */
+    private const MEMORY_FACTOR = 4;
+
+    /**
      * Cleans the file in place.
      *
      * Returns CleanResult::notHandled() for formats that carry no image or
      * video metadata this module knows about (documents, archives, audio...).
      *
-     * @throws CleanerException when the file must be rejected
+     * When anything goes wrong the file is left exactly as it was: the
+     * cleaners only ever replace it atomically, a cleaned file must still
+     * be detected as the same type, and the original content is put back
+     * when it is not.
+     *
+     * @throws CleanerException when the file cannot be cleaned
+     * @throws InternalErrorException on an error of the module or the server
      */
     public function cleanPath(string $path): CleanResult
     {
@@ -82,16 +97,126 @@ class MetadataCleanerService
         }
         if (in_array($type, self::MEMORY_BOUND_TYPES, true)) {
             $size = @filesize($path);
-            if ($size !== false && $size > $this->options->maxMemoryFileBytes) {
+            $limit = min($this->options->maxMemoryFileBytes, self::memoryBudget());
+            if ($size !== false && $size > $limit) {
                 throw new CleanerException(sprintf(
                     'File too large to clean safely (%d bytes, limit %d).',
                     $size,
-                    $this->options->maxMemoryFileBytes,
+                    $limit,
                 ));
             }
         }
+        $cleaner = $this->getCleaner($type);
 
-        return $this->getCleaner($type)->clean($path, $this->options);
+        $backup = self::backup($path);
+        try {
+            try {
+                $result = $cleaner->clean($path, $this->options);
+                if ($result->changed) {
+                    clearstatcache(true, $path);
+                    $size = @filesize($path);
+                    $after = $size !== false && $size > 0 ? FormatDetector::detectType($path) : null;
+                    if (!self::sameType($type, $after)) {
+                        self::restore($backup, $path);
+                        throw new InternalErrorException(sprintf(
+                            'The cleaned file failed the final check (type "%s" became "%s"); the original was kept.',
+                            $type,
+                            (string)$after,
+                        ));
+                    }
+                }
+            } catch (Throwable $e) {
+                self::restore($backup, $path);
+                throw $e;
+            }
+
+            return $result;
+        } finally {
+            if ($backup !== null && is_file($backup)) {
+                @unlink($backup);
+            }
+        }
+    }
+
+    /**
+     * A cleaned file must still be detected as the type it was. Camera RAW
+     * files are told apart from plain TIFF by tags such as the camera make,
+     * which cleaning removes, so the TIFF family counts as one type.
+     */
+    private static function sameType(string $before, ?string $after): bool
+    {
+        $tiff = [FormatDetector::FORMAT_TIFF, FormatDetector::TYPE_DNG, FormatDetector::TYPE_RAW];
+
+        return $after === $before || (in_array($before, $tiff, true) && in_array($after, $tiff, true));
+    }
+
+    /**
+     * Bytes of file a memory-bound cleaner may load without risking a
+     * fatal "memory exhausted" error, which no error handling can catch.
+     */
+    public static function memoryBudget(): int
+    {
+        $limit = self::toBytes((string)ini_get('memory_limit'));
+        if ($limit <= 0) {
+            return PHP_INT_MAX;
+        }
+
+        return max(0, intdiv($limit - memory_get_usage(), self::MEMORY_FACTOR));
+    }
+
+    private static function toBytes(string $value): int
+    {
+        $value = trim($value);
+        if ($value === '' || $value === '-1') {
+            return -1;
+        }
+        $number = (int)$value;
+
+        return match (strtolower(substr($value, -1))) {
+            'g' => $number * 1024 ** 3,
+            'm' => $number * 1024 ** 2,
+            'k' => $number * 1024,
+            default => $number,
+        };
+    }
+
+    /**
+     * Keeps the original content next to the file. The cleaners never
+     * write into the file itself, they rename a new file over it, so a
+     * hard link keeps the original for free; a copy is the fallback.
+     *
+     * @return string|null path of the backup, or null when none could be made
+     */
+    private static function backup(string $path): ?string
+    {
+        $backup = dirname($path) . DIRECTORY_SEPARATOR . '.mdcbak' . bin2hex(random_bytes(6));
+        if (@link($path, $backup) || @copy($path, $backup)) {
+            return $backup;
+        }
+        @unlink($backup);
+
+        return null;
+    }
+
+    /**
+     * Puts the original content back, when it was replaced.
+     */
+    private static function restore(?string $backup, string $path): void
+    {
+        if ($backup === null || !is_file($backup)) {
+            return;
+        }
+        clearstatcache(true, $path);
+        $a = @stat($backup);
+        $b = @stat($path);
+        if ($a !== false && $b !== false && $a['ino'] === $b['ino'] && $a['dev'] === $b['dev']) {
+            // Still the same file: nothing was replaced.
+            return;
+        }
+        if (!@rename($backup, $path)) {
+            @copy($backup, $path);
+        }
+        clearstatcache(true, $path);
     }
 
     /**
@@ -126,7 +251,7 @@ class MetadataCleanerService
             FormatDetector::FORMAT_PDF => new PdfCleaner(),
             FormatDetector::FORMAT_OFFICE => new OfficeCleaner(),
             FormatDetector::FORMAT_SVG => new SvgCleaner(),
-            default => throw new CleanerException(sprintf('No cleaner for format "%s".', $type)),
+            default => throw new InternalErrorException(sprintf('No cleaner for format "%s".', $type)),
         };
     }
 }

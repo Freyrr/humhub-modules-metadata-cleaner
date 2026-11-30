@@ -15,7 +15,7 @@ final class FileIo
     {
         $data = @file_get_contents($path);
         if ($data === false) {
-            throw new CleanerException('Cannot read file.');
+            throw new InternalErrorException('Cannot read file.');
         }
         return $data;
     }
@@ -28,18 +28,18 @@ final class FileIo
     {
         $tmp = @tempnam(dirname($path), '.mdc');
         if ($tmp === false) {
-            throw new CleanerException('Cannot create temporary file.');
+            throw new InternalErrorException('Cannot create temporary file.');
         }
         try {
             if (@file_put_contents($tmp, $data) !== strlen($data)) {
-                throw new CleanerException('Cannot write temporary file.');
+                throw new InternalErrorException('Cannot write temporary file.');
             }
             $perms = @fileperms($path);
             if ($perms !== false) {
                 @chmod($tmp, $perms & 0777);
             }
             if (!@rename($tmp, $path)) {
-                throw new CleanerException('Cannot replace file.');
+                throw new InternalErrorException('Cannot replace file.');
             }
         } finally {
             if (is_file($tmp)) {
@@ -59,7 +59,7 @@ final class FileIo
     {
         $in = @fopen($path, 'rb');
         if ($in === false) {
-            throw new CleanerException('Cannot open file.');
+            throw new InternalErrorException('Cannot open file.');
         }
         try {
             $tmp = self::writeTemp($path, static function ($out) use ($in, $ranges): void {
@@ -85,17 +85,17 @@ final class FileIo
     {
         $tmp = @tempnam(dirname($path), '.mdc');
         if ($tmp === false) {
-            throw new CleanerException('Cannot create temporary file.');
+            throw new InternalErrorException('Cannot create temporary file.');
         }
         try {
             $out = @fopen($tmp, 'wb');
             if ($out === false) {
-                throw new CleanerException('Cannot open temporary file.');
+                throw new InternalErrorException('Cannot open temporary file.');
             }
             try {
                 $write($out);
                 if (!fflush($out)) {
-                    throw new CleanerException('Cannot write temporary file.');
+                    throw new InternalErrorException('Cannot write temporary file.');
                 }
             } finally {
                 fclose($out);
@@ -119,7 +119,7 @@ final class FileIo
                 @chmod($tmp, $perms & 0777);
             }
             if (!@rename($tmp, $path)) {
-                throw new CleanerException('Cannot replace file.');
+                throw new InternalErrorException('Cannot replace file.');
             }
         } finally {
             if (is_file($tmp)) {
@@ -154,7 +154,7 @@ final class FileIo
     public static function write($out, string $data): void
     {
         if ($data !== '' && fwrite($out, $data) !== strlen($data)) {
-            throw new CleanerException('Cannot write temporary file.');
+            throw new InternalErrorException('Cannot write temporary file.');
         }
     }
 
@@ -169,7 +169,7 @@ final class FileIo
             return '';
         }
         if ($offset < 0 || fseek($fh, $offset) !== 0) {
-            throw new CleanerException(sprintf('Cannot seek to offset %d.', $offset));
+            throw new InternalErrorException(sprintf('Cannot seek to offset %d.', $offset));
         }
         $data = '';
         while (strlen($data) < $length && !feof($fh)) {

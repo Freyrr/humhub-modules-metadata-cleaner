@@ -72,18 +72,27 @@ class AdminController extends Controller
             default => throw new BadRequestHttpException('Unknown operation.'),
         };
 
-        return $this->asJson(['state' => $state]);
+        return $this->asJson(self::bulkResponse($state));
     }
 
     /**
-     * Processes one chunk of files for the running job. Called repeatedly
-     * by the admin page until the job is done.
+     * Polled by the admin page while the job runs. The batches run in the
+     * background queue; only when the queue runs jobs inside the web
+     * request does this call process the next batch itself.
      */
     public function actionBulkCleanStep()
     {
         $this->requirePost();
 
-        return $this->asJson(['state' => (new BulkCleanService($this->module))->process()]);
+        $service = new BulkCleanService($this->module);
+        $state = BulkCleanService::isPageDriven() ? $service->process() : $service->state();
+
+        return $this->asJson(self::bulkResponse($state));
+    }
+
+    private static function bulkResponse(array $state): array
+    {
+        return ['state' => $state, 'stalled' => BulkCleanService::isStalled($state)];
     }
 
     private function requirePost(): void

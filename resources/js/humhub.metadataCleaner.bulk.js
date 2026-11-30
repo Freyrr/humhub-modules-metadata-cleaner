@@ -1,7 +1,8 @@
 /**
  * "Existing files" tab of the Metadata Cleaner settings: starts, pauses,
- * resumes and stops the cleaning job and drives it batch by batch while
- * the page is open.
+ * resumes and stops the cleaning job and shows its progress. The batches
+ * run in the HumHub background queue; only when the queue runs jobs inside
+ * the web request (config.pageDriven) does the page drive them itself.
  *
  * @license AGPL-3.0-or-later
  */
@@ -10,6 +11,8 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
     var modal = require('ui.modal');
 
     var state = null;
+    var stalled = false;
+    var timer = null;
 
     var root = function () {
         return $('#metadata-cleaner-bulk');
@@ -42,17 +45,25 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
         $('#metadata-cleaner-bulk-current').text(
             state.currentFile ? cfg.labels.currentFile.replace('{name}', state.currentFile) : ''
         );
+        $('#metadata-cleaner-bulk-stalled').text(cfg.stalledText).toggle(stalled && s === 'running');
+    };
+
+    var update = function (res) {
+        state = res.state;
+        stalled = !!res.stalled;
+        render();
+        return state;
     };
 
     var control = function (op, extra) {
-        return client.post(module.config.controlUrl, {data: $.extend({op: op}, extra || {})}).then(function (res) {
-            state = res.state;
-            render();
-            return state;
-        });
+        return client.post(module.config.controlUrl, {data: $.extend({op: op}, extra || {})}).then(update);
     };
 
+    // Page driven: the next batch starts as soon as the previous one ends.
+    // Queued: the page only polls the progress.
     var step = function () {
+        clearTimeout(timer);
+        timer = null;
         // Stop polling when the page was left.
         if (!root().length) {
             return;
@@ -62,10 +73,9 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
             return;
         }
         client.post(module.config.stepUrl, {}).then(function (res) {
-            state = res.state;
-            render();
+            update(res);
             if (state.status === 'running') {
-                step();
+                schedule();
             }
         }).catch(function (e) {
             module.log.error(e, true);
@@ -73,10 +83,19 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
         });
     };
 
+    var schedule = function () {
+        clearTimeout(timer);
+        if (module.config.pageDriven) {
+            step();
+        } else {
+            timer = setTimeout(step, module.config.pollInterval);
+        }
+    };
+
     var start = function () {
         var dryRun = $('#metadata-cleaner-bulk-dryrun').is(':checked');
         var run = function () {
-            control('start', {dryRun: dryRun ? 1 : 0}).then(step).catch(function (e) {
+            control('start', {dryRun: dryRun ? 1 : 0}).then(schedule).catch(function (e) {
                 module.log.error(e, true);
             });
         };
@@ -101,13 +120,16 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
         if (!root().length) {
             return;
         }
+        clearTimeout(timer);
+        timer = null;
         state = module.config.state;
+        stalled = false;
         $('#metadata-cleaner-bulk-start').on('click', start);
         $('#metadata-cleaner-bulk-pause').on('click', function () {
             control('pause');
         });
         $('#metadata-cleaner-bulk-resume').on('click', function () {
-            control('resume').then(step);
+            control('resume').then(schedule);
         });
         $('#metadata-cleaner-bulk-stop').on('click', function () {
             control('stop');
@@ -119,9 +141,15 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
         }
     };
 
+    var unload = function () {
+        clearTimeout(timer);
+        timer = null;
+    };
+
     module.initOnPjaxLoad = true;
 
     module.export({
-        init: init
+        init: init,
+        unload: unload
     });
 });

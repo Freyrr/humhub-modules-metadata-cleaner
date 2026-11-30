@@ -32,7 +32,7 @@ return [
     'Size after' => '',
     'Size before' => '',
     'Source' => '',
-    'The file {fileName} was rejected because its metadata could not be removed.' => '',
+    'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.' => '',
     'Uploaded at' => '',
     'Uploaded by' => '',
     'Values can include the GPS position and other personal data: store them only if you need them.' => '',
@@ -84,4 +84,7 @@ return [
     'Digitally signed PDF and Office files are never modified, so that their signature stays valid: their metadata is kept and they are counted as "Signed, not modified".' => '',
     'Signed, not modified' => '',
     'Signed' => '',
+    'Files stored before the module was enabled are not cleaned automatically. A background job cleans them in small batches, also after this page is closed; it can be paused, resumed or stopped at any time. It runs with the HumHub cron jobs (queue worker).' => '',
+    'No progress for a while: check that the HumHub cron jobs (queue worker) are running.' => '',
+    'The metadata of {fileName} could not be removed because of a technical error of the module or the server. The file was uploaded unchanged; the administrator can find the error in the log.' => '',
 ];

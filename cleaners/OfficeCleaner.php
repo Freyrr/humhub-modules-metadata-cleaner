@@ -60,7 +60,7 @@ final class OfficeCleaner implements CleanerInterface
         }
         $fh = @fopen($path, 'rb');
         if ($fh === false) {
-            throw new CleanerException('Cannot read file.');
+            throw new InternalErrorException('Cannot read file.');
         }
         $this->fh = $fh;
         try {

@@ -106,7 +106,7 @@ final class SvgCleaner implements CleanerInterface
         }
         $out = $doc->saveXML();
         if ($out === false) {
-            throw new CleanerException('Cannot write SVG.');
+            throw new InternalErrorException('Cannot write SVG.');
         }
         FileIo::replace($path, $out);
 
