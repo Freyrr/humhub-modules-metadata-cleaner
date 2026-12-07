@@ -31,6 +31,13 @@ class FieldExtractor
                 MetadataBlock::TYPE_COMMENT, MetadataBlock::TYPE_TEXT => [$this->name($block) => (string)$block->payload],
                 default => [],
             };
+            if ($found !== [] && $block->keptFields !== []) {
+                // Fields written back into the file were not removed.
+                $found = array_diff_key($found, array_flip($block->keptFields));
+                if ($found === []) {
+                    continue;
+                }
+            }
             if ($found === []) {
                 $found = [$this->name($block) => ''];
             }

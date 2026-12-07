@@ -49,6 +49,7 @@ final class PngCleaner implements CleanerInterface
         $out = [self::SIGNATURE];
         $removed = [];
         $orientation = null;
+        $orientationBlock = null; // index in $removed of the chunk the orientation comes from
         $keptOwnExif = false;
         $afterHeader = null;
         $ended = false;
@@ -80,8 +81,9 @@ final class PngCleaner implements CleanerInterface
                 continue;
             }
 
-            if ($type === 'eXIf') {
-                $orientation ??= TiffHeader::orientation($body);
+            if ($type === 'eXIf' && $orientation === null) {
+                $orientation = TiffHeader::orientation($body);
+                $orientationBlock = $orientation !== null ? count($removed) : null;
             }
             [$blockType, $location, $payload] = $this->describe($type, $body);
             $removed[] = new MetadataBlock(
@@ -103,6 +105,7 @@ final class PngCleaner implements CleanerInterface
         }
         if ($options->keepOrientation && !$keptOwnExif && $orientation !== null && $orientation !== 1) {
             array_splice($out, $afterHeader, 0, [self::chunk('eXIf', TiffHeader::buildOrientationOnly($orientation))]);
+            $removed[$orientationBlock] = $removed[$orientationBlock]->withKeptFields([TiffHeader::ORIENTATION_FIELD]);
         }
 
         return [implode('', $out), $removed];

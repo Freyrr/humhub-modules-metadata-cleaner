@@ -15,6 +15,9 @@ final class TiffHeader
 {
     public const TAG_ORIENTATION = 0x0112;
 
+    /** Name of the Orientation tag in the log, as the EXIF reader writes it. */
+    public const ORIENTATION_FIELD = 'EXIF:IFD0:Orientation';
+
     /**
      * Returns the tag ids of IFD0 and whether a next IFD follows, or null when
      * the data is not valid TIFF.

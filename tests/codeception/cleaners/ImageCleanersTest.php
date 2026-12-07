@@ -211,6 +211,30 @@ class ImageCleanersTest extends CleanerTestCase
         $this->assertSame('secret comment', $fields['COMMENT:COM'] ?? null);
     }
 
+    /**
+     * @dataProvider orientationLogProvider
+     */
+    public function testKeptOrientationIsNotLoggedAsRemoved(string $name, bool $keep): void
+    {
+        $path = $this->copyFixture($name);
+
+        $result = (new MetadataCleanerService(new CleanOptions(keepOrientation: $keep, collectPayloads: true)))->cleanPath($path);
+        $fields = (new FieldExtractor())->extract($result->removed);
+
+        $this->assertNotEmpty($fields);
+        $this->assertSame(!$keep, array_key_exists(TiffHeader::ORIENTATION_FIELD, $fields));
+    }
+
+    public static function orientationLogProvider(): array
+    {
+        return [
+            'jpeg, kept' => ['meta-plain.jpg', true],
+            'jpeg, removed' => ['meta-plain.jpg', false],
+            'png, kept' => ['meta.png', true],
+            'png, removed' => ['meta.png', false],
+        ];
+    }
+
     public function testMemoryBoundFileOverLimitIsRejected(): void
     {
         $path = $this->copyFixture('meta-plain.jpg');

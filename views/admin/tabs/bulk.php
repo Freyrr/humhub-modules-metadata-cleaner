@@ -5,6 +5,7 @@
  */
 
 use humhub\components\View;
+use humhub\helpers\Html;
 use humhub\modules\metadataCleaner\services\BulkCleanService;
 
 /* @var $this View */
@@ -42,13 +43,15 @@ $bulkPercent = $bulkState['total'] > 0 ? min(100, (int)round($bulkState['process
     <button type="button" class="btn btn-danger btn-sm" id="metadata-cleaner-bulk-stop">
         <?= Yii::t('MetadataCleanerModule.base', 'Stop') ?>
     </button>
-    <span class="bulk-clean-status text-body-secondary" id="metadata-cleaner-bulk-status"></span>
+    <span class="bulk-clean-status text-body-secondary" id="metadata-cleaner-bulk-status" role="status" aria-live="polite"></span>
 </div>
 <div id="metadata-cleaner-bulk-progress" style="display: <?= in_array($bulkState['status'], [BulkCleanService::STATUS_RUNNING, BulkCleanService::STATUS_PAUSED, BulkCleanService::STATUS_DONE], true) ? 'block' : 'none' ?>;">
-    <div class="progress mb-2" style="height: 8px;">
-        <div class="progress-bar" id="metadata-cleaner-bulk-bar" role="progressbar" style="width: <?= $bulkPercent ?>%"></div>
+    <div class="progress mb-2" id="metadata-cleaner-bulk-progressbar" style="height: 8px;" role="progressbar"
+         aria-label="<?= Html::encode(Yii::t('MetadataCleanerModule.base', 'Cleaning progress')) ?>"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $bulkPercent ?>">
+        <div class="progress-bar" id="metadata-cleaner-bulk-bar" style="width: <?= $bulkPercent ?>%"></div>
     </div>
-    <div class="d-flex flex-wrap gap-3 small">
+    <div class="d-flex flex-wrap gap-3 small" aria-live="polite">
         <span><?= Yii::t('MetadataCleanerModule.base', 'Processed') ?>: <strong id="metadata-cleaner-bulk-processed">0</strong></span>
         <span><?= Yii::t('MetadataCleanerModule.base', 'Cleaned') ?>: <strong id="metadata-cleaner-bulk-cleaned">0</strong></span>
         <span><?= Yii::t('MetadataCleanerModule.base', 'Unchanged') ?>: <strong id="metadata-cleaner-bulk-unchanged">0</strong></span>
@@ -56,6 +59,6 @@ $bulkPercent = $bulkState['total'] > 0 ? min(100, (int)round($bulkState['process
         <span><?= Yii::t('MetadataCleanerModule.base', 'Failed') ?>: <strong id="metadata-cleaner-bulk-failed">0</strong></span>
         <span class="text-body-secondary" id="metadata-cleaner-bulk-current"></span>
     </div>
-    <div class="alert alert-warning mt-2" id="metadata-cleaner-bulk-stalled" style="display: none;"></div>
+    <div class="alert alert-warning mt-2" id="metadata-cleaner-bulk-stalled" role="alert" style="display: none;"></div>
 </div>
 </div>

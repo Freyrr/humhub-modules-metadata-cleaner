@@ -1,5 +1,16 @@
 # Manual
 
+## Why remove metadata
+
+Photos and videos taken with a phone or a camera carry hidden information that most users do not know about:
+
+- the **exact GPS position** where the picture was taken, often the user's home, school or workplace;
+- date and time, down to the second;
+- make, model and **serial number** of the device, owner and author names;
+- software used, editing history, embedded thumbnails (which may still show a part of the picture that was cropped out).
+
+When such a file is shared in a social network, every member who can download it can read this information. Metadata Cleaner removes it at upload time, before the file is stored, so that it never reaches the platform.
+
 ## Settings
 
 *Administration → Modules → Metadata Cleaner → Configure* (system administrators only).

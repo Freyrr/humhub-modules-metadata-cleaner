@@ -1,6 +1,18 @@
 Changelog
 =========
 
+1.0.3 (December 7, 2026)
+------------------------
+- Enh: Accessibility of the *Existing files* tab: the progress bar has a name and reports its value (`aria-valuenow`), status and counters are announced as they change, and the "no progress" warning is an alert.
+- Enh: The filter fields of the log grid have an accessible name.
+- Fix: The *Activity* tab no longer scrolls horizontally by a few pixels on 320 px wide screens.
+- Fix: With *Keep the photo orientation tag* enabled, the log no longer lists `EXIF:IFD0:Orientation` among the removed fields of JPEG and PNG files.
+- Fix: The file name in the message of a rejected upload is HTML-encoded.
+- Chg: A file the *Existing files* job cannot clean (for example a damaged JPEG) is logged as a warning without a stack trace, as on upload; only errors of the module or the server are logged as errors.
+- Chg: The log column *Dim.* is now called *Size*.
+- Chg: `messages/en` removed: English is the source language.
+- Chg: README rewritten after the HumHub template (short intro and key features); the language list moved to `INSTALLATION.md`, the reasons for removing metadata to `MANUAL.md`.
+
 1.0.2 (November 30, 2026)
 --------------------------
 - Enh: The *Existing files* job runs in the HumHub background queue: it goes on after the settings page is closed, and large files no longer hit web request time limits. The tab warns when a running job makes no progress (cron jobs not running). With a synchronous queue driver the page still drives the job.

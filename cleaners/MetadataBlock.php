@@ -36,6 +36,23 @@ final class MetadataBlock
          * @var array<string, string>
          */
         public readonly array $fields = [],
+        /**
+         * Fields of this block that the cleaner wrote back into the file,
+         * e.g. the EXIF Orientation tag: they are not listed as removed.
+         *
+         * @var string[]
+         */
+        public readonly array $keptFields = [],
     ) {
+    }
+
+    /**
+     * Copy of the block whose given fields were written back into the file.
+     *
+     * @param string[] $fields
+     */
+    public function withKeptFields(array $fields): self
+    {
+        return new self($this->type, $this->location, $this->size, $this->payload, $this->fields, $fields);
     }
 }

@@ -37,6 +37,7 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
 
         var pct = state.total > 0 ? Math.min(100, Math.round(state.processed / state.total * 100)) : 0;
         $('#metadata-cleaner-bulk-bar').css('width', pct + '%');
+        $('#metadata-cleaner-bulk-progressbar').attr('aria-valuenow', pct);
         $('#metadata-cleaner-bulk-processed').text(state.processed + ' / ' + state.total);
         $('#metadata-cleaner-bulk-cleaned').text(state.cleaned);
         $('#metadata-cleaner-bulk-unchanged').text(state.unchanged);
