@@ -273,9 +273,11 @@ class BulkCleanService
                         LogService::SOURCE_ADMIN,
                     );
                 }
-                if ($outcome === 'failed') {
-                    Yii::error($e, 'metadata-cleaner');
-                }
+                Events::logFailure(
+                    (string)$file->file_name,
+                    $e,
+                    $state['dryRun'] ? 'existing files job, dry run' : 'existing files job, file kept unchanged',
+                );
             }
 
             $state[$outcome] = ($state[$outcome] ?? 0) + 1;

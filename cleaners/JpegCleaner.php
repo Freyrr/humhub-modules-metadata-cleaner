@@ -49,6 +49,7 @@ final class JpegCleaner implements CleanerInterface
         $out = ["\xFF\xD8"];
         $removed = [];
         $orientation = null;
+        $orientationBlock = null; // index in $removed of the block the orientation comes from
         $keptOwnExif = false;
         $insertAt = 1; // index in $out after which the orientation block goes
         $pos = 2;
@@ -124,7 +125,10 @@ final class JpegCleaner implements CleanerInterface
                     $keptOwnExif = true;
                     continue;
                 }
-                $orientation ??= TiffHeader::orientation($tiff);
+                if ($orientation === null) {
+                    $orientation = TiffHeader::orientation($tiff);
+                    $orientationBlock = $orientation !== null ? count($removed) : null;
+                }
             }
             $removed[] = new MetadataBlock(
                 $decision,
@@ -149,6 +153,7 @@ final class JpegCleaner implements CleanerInterface
             $tiff = TiffHeader::buildOrientationOnly($orientation);
             $block = "\xFF\xE1" . pack('n', 2 + strlen(self::EXIF_ID) + strlen($tiff)) . self::EXIF_ID . $tiff;
             array_splice($out, $insertAt, 0, [$block]);
+            $removed[$orientationBlock] = $removed[$orientationBlock]->withKeptFields([TiffHeader::ORIENTATION_FIELD]);
         }
 
         if ($removed === []) {

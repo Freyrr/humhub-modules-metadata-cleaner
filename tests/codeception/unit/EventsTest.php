@@ -78,6 +78,24 @@ class EventsTest extends HumHubDbTestCase
         $this->assertTrue($upload->hasErrors('uploadedFile'));
     }
 
+    public function testRejectMessageEncodesTheFileName(): void
+    {
+        $this->module()->settings->set('onError', Module::ON_ERROR_REJECT);
+        // HumHub replaces "<" and ">" in file names unless configured otherwise.
+        $fileModule = Yii::$app->getModule('file');
+        $pattern = $fileModule->fileNameValidationPattern;
+        $fileModule->fileNameValidationPattern = '';
+        try {
+            $upload = $this->upload('broken.jpg', 'image/jpeg', '<img src=x onerror=alert(1)>.jpg');
+            $this->assertFalse($upload->validate());
+        } finally {
+            $fileModule->fileNameValidationPattern = $pattern;
+        }
+        $error = $upload->getFirstError('uploadedFile');
+        $this->assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;.jpg', $error);
+        $this->assertStringNotContainsString('<img', $error);
+    }
+
     public function testSignedDocumentIsNeverRejected(): void
     {
         $this->module()->settings->set('onError', Module::ON_ERROR_REJECT);
@@ -226,7 +244,7 @@ class EventsTest extends HumHubDbTestCase
         return codecept_data_dir('fixtures/' . $name);
     }
 
-    private function upload(string $fixture, string $type): FileUpload
+    private function upload(string $fixture, string $type, ?string $name = null): FileUpload
     {
         $tmp = tempnam(sys_get_temp_dir(), 'mdcu');
         copy($this->fixture($fixture), $tmp);
@@ -234,7 +252,7 @@ class EventsTest extends HumHubDbTestCase
 
         $upload = new FileUpload();
         $upload->setUploadedFile(new UploadedFile([
-            'name' => $fixture,
+            'name' => $name ?? $fixture,
             'tempName' => $tmp,
             'type' => $type,
             'size' => filesize($tmp),

@@ -12,6 +12,7 @@ use humhub\modules\metadataCleaner\Module;
 use humhub\modules\metadataCleaner\services\BulkCleanService;
 use tests\codeception\_support\HumHubDbTestCase;
 use Yii;
+use yii\log\Logger;
 
 /**
  * The "Existing files" job in the background queue: batches belong to one
@@ -51,6 +52,36 @@ class BulkCleanJobTest extends HumHubDbTestCase
         (new BulkCleanJob(['token' => $state['token']]))->run();
 
         $this->assertGreaterThan(0, $this->service()->state()['processed']);
+    }
+
+    public function testFileThatCannotBeCleanedIsLoggedAsAWarning(): void
+    {
+        $file = new File();
+        $file->file_name = 'broken.jpg';
+        $file->save();
+        $file->setStoredFileContent(file_get_contents(codecept_data_dir('fixtures/broken.jpg')));
+        $previous = Yii::getLogger();
+        $logger = new Logger(['flushInterval' => PHP_INT_MAX]);
+        Yii::setLogger($logger);
+
+        try {
+            foreach ([true, false] as $dryRun) {
+                $this->service()->stop();
+                $state = $this->service()->start($dryRun);
+                (new BulkCleanJob(['token' => $state['token']]))->run();
+                $this->assertGreaterThan(0, $this->service()->state()['failed']);
+            }
+        } finally {
+            Yii::setLogger($previous);
+        }
+
+        $levels = [];
+        foreach ($logger->messages as [$message, $level, $category]) {
+            if ($category === 'metadata-cleaner' && is_string($message) && str_contains($message, 'existing files job')) {
+                $levels[] = $level;
+            }
+        }
+        $this->assertSame([Logger::LEVEL_WARNING, Logger::LEVEL_WARNING], $levels, 'same level as on upload, no stack trace');
     }
 
     public function testPausedJobDoesNothingAndResumeStartsANewChain(): void

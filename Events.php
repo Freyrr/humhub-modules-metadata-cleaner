@@ -6,6 +6,7 @@
 
 namespace humhub\modules\metadataCleaner;
 
+use humhub\helpers\Html;
 use humhub\modules\file\models\File;
 use humhub\modules\file\models\FileUpload;
 use humhub\modules\metadataCleaner\cleaners\CleanerException;
@@ -137,7 +138,7 @@ class Events
             // error of the module or the server is never the user's fault:
             // in both cases the file is stored as it was uploaded.
             $reject = $module->getOnError() === Module::ON_ERROR_REJECT && self::isUncleanableFile($e);
-            self::logFailure($file->file_name, $e, $module, $reject);
+            self::logFailure($file->file_name, $e, $reject ? 'file rejected' : 'file kept unchanged');
             if (!$reject && !$e instanceof SignedDocumentException && !self::isUncleanableFile($e)) {
                 self::queueWarning($file);
             }
@@ -218,7 +219,7 @@ class Events
             // the content of an existing file, and deleting it would destroy
             // the user's file with all its versions. The content is kept as
             // stored and the failure is logged.
-            self::logFailure($file->file_name, $e, $module, false);
+            self::logFailure($file->file_name, $e, 'file kept unchanged');
             (new LogService($module))->recordFailure(
                 $file,
                 (string)$file->file_name,
@@ -425,12 +426,21 @@ class Events
         }
     }
 
-    private static function logFailure(?string $fileName, Throwable $e, Module $module, bool $rejected): void
+    /**
+     * Writes a file that could not be cleaned to the HumHub log, with the
+     * same level wherever it happens (upload, stored file, existing files
+     * job): a signed document is expected (info), a file the cleaners
+     * cannot handle is a problem of the file (warning), anything else is an
+     * error of the module or the server (error, with the stack trace).
+     *
+     * @param string $outcome what happened to the file, e.g. "file kept unchanged"
+     */
+    public static function logFailure(?string $fileName, Throwable $e, string $outcome): void
     {
         $message = sprintf(
             'Metadata of "%s" not removed (%s): %s',
             (string)$fileName,
-            $rejected ? 'file rejected' : 'file kept unchanged',
+            $outcome,
             $e->getMessage(),
         );
         if ($e instanceof SignedDocumentException) {
@@ -445,8 +455,9 @@ class Events
 
     private static function rejectMessage(string $fileName): string
     {
+        // The upload widget shows this message as HTML.
         return Yii::t('MetadataCleanerModule.base', 'The file {fileName} was rejected because the metadata it contains could not be removed. Remove the metadata manually, then upload the file again.', [
-            'fileName' => $fileName,
+            'fileName' => Html::encode($fileName),
         ]);
     }
 

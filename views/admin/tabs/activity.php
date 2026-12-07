@@ -35,6 +35,14 @@ $formatSize = static function ($before, $after) {
         : Yii::$app->formatter->asDecimal($bytes / (1000 ** $unit), $unit === 0 ? 0 : 1);
     return $fmt($before) . ' → ' . $fmt($after) . ' ' . $units[$unit];
 };
+// Filter fields have no visible label of their own: name them after their column.
+$filterOptions = static fn(MetadataLogSearch $model, string $attribute) => [
+    'class' => 'form-control',
+    'id' => null,
+    'aria-label' => Yii::t('MetadataCleanerModule.base', 'Filter by {column}', [
+        'column' => $model->getAttributeLabel($attribute),
+    ]),
+];
 ?>
 <h4 class="mt-0"><?= Yii::t('MetadataCleanerModule.base', '<strong>Log</strong>') ?></h4>
 <p class="text-body-secondary">
@@ -57,6 +65,7 @@ $formatSize = static function ($before, $after) {
         [
             'attribute' => 'file_name',
             'format' => 'raw',
+            'filterInputOptions' => $filterOptions($searchModel, 'file_name'),
             'value' => fn(MetadataLog $log) => Html::a(Html::encode($log->file_name), ['view', 'id' => $log->id]),
             'headerOptions' => ['style' => 'width: 100%;'],
             'contentOptions' => ['style' => 'max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;'],
@@ -71,19 +80,21 @@ $formatSize = static function ($before, $after) {
         [
             'attribute' => 'format',
             'filter' => ConfigureForm::formatOptions(),
+            'filterInputOptions' => $filterOptions($searchModel, 'format'),
             'headerOptions' => ['style' => 'width: 1%; white-space: nowrap;'],
             'contentOptions' => ['style' => 'width: 1%; white-space: nowrap;'],
         ],
         [
             'attribute' => 'status',
             'filter' => MetadataLog::statusLabels(),
+            'filterInputOptions' => $filterOptions($searchModel, 'status'),
             'value' => fn(MetadataLog $log) => MetadataLog::statusLabels()[$log->status] ?? $log->status,
             'headerOptions' => ['style' => 'width: 1%; white-space: nowrap;'],
             'contentOptions' => ['style' => 'width: 1%; white-space: nowrap;'],
         ],
         [
             'attribute' => 'size_before',
-            'label' => Yii::t('MetadataCleanerModule.base', 'Dim.'),
+            'label' => Yii::t('MetadataCleanerModule.base', 'Size'),
             'filter' => false,
             'headerOptions' => ['style' => 'width: 1%; white-space: nowrap;'],
             'contentOptions' => ['style' => 'width: 1%; white-space: nowrap;'],
@@ -96,8 +107,8 @@ $formatSize = static function ($before, $after) {
 <p class="text-body-secondary">
     <?= Yii::t('MetadataCleanerModule.base', 'Counts every file processed by the module: metadata removed, files already clean and errors. Figures cover only the configured retention period and are independent of the log.') ?>
 </p>
-<div class="row">
-    <div class="col-md-6">
+<div class="row mx-0">
+    <div class="col-md-6 px-0 pe-md-3">
         <h5><?= Yii::t('MetadataCleanerModule.base', 'By status') ?></h5>
         <div class="table-responsive">
         <table class="table table-condensed">
@@ -120,7 +131,7 @@ $formatSize = static function ($before, $after) {
         </table>
         </div>
     </div>
-    <div class="col-md-6">
+    <div class="col-md-6 px-0 ps-md-3 mt-3 mt-md-0">
         <h5><?= Yii::t('MetadataCleanerModule.base', 'Last 6 months') ?></h5>
         <div class="table-responsive">
         <table class="table table-condensed">
@@ -146,8 +157,8 @@ $formatSize = static function ($before, $after) {
         </div>
     </div>
 </div>
-<div class="row mt-3">
-    <div class="col-12">
+<div class="row mx-0 mt-3">
+    <div class="col-12 px-0">
         <h5><?= Yii::t('MetadataCleanerModule.base', 'By format') ?></h5>
         <div class="table-responsive">
         <table class="table table-condensed">
