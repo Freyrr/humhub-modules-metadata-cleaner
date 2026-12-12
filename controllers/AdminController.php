@@ -45,7 +45,7 @@ class AdminController extends Controller
         }
 
         $searchModel = new MetadataLogSearch();
-        $dataProvider = $searchModel->search(Yii::$app->request->get());
+        $dataProvider = $searchModel->search(Yii::$app->request->get(), Yii::$app->user->getIdentity());
 
         return $this->render('index', [
             'model' => $form,
@@ -109,6 +109,12 @@ class AdminController extends Controller
             throw new NotFoundHttpException();
         }
 
-        return $this->render('view', ['log' => $log]);
+        // Rows of files the administrator may not see are shown neutral by
+        // the view (no file name, uploader or field names), never refused:
+        // a 404 would differ from the list, which shows them too.
+        return $this->render('view', [
+            'log' => $log,
+            'access' => $log->accessFor(Yii::$app->user->getIdentity()),
+        ]);
     }
 }

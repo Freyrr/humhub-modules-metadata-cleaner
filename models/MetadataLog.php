@@ -9,6 +9,7 @@ namespace humhub\modules\metadataCleaner\models;
 use humhub\components\ActiveRecord;
 use humhub\modules\file\models\File;
 use humhub\modules\user\models\User;
+use Throwable;
 use Yii;
 
 /**
@@ -43,6 +44,16 @@ class MetadataLog extends ActiveRecord
     public const STATUS_REJECTED = 'rejected';
     /** Digitally signed document, left unchanged so that the signature stays valid. */
     public const STATUS_SIGNED = 'signed';
+
+    /** The viewing user may see the file in HumHub: its details are shown. */
+    public const ACCESS_VISIBLE = 'visible';
+    /** The file exists but the viewing user may not see it (private space or profile). */
+    public const ACCESS_PRIVATE = 'private';
+    /** The file no longer exists (rejected or deleted upload), or the row was never linked to it. */
+    public const ACCESS_GONE = 'gone';
+
+    /** @var array<int, string> access per user id, computed once per request */
+    private array $accessCache = [];
 
     /**
      * @inheritdoc
@@ -97,6 +108,78 @@ class MetadataLog extends ActiveRecord
     public function getCreatedBy()
     {
         return $this->hasOne(User::class, ['id' => 'created_by']);
+    }
+
+    /**
+     * Whether the file name, the uploader and the names of the removed
+     * fields of this row may be shown to the given user.
+     *
+     * Data of files in private spaces or profiles must never reach a user
+     * who cannot see them in HumHub, system administrators included. Rows
+     * whose file no longer exists fall back to a neutral entry as well:
+     * there is nothing left to check the permission against.
+     *
+     * @param User|int|string|null $user null for the current user
+     * @return string one of the ACCESS_* constants
+     */
+    public function accessFor($user = null): string
+    {
+        $userModel = $user instanceof User ? $user : null;
+        if ($userModel === null) {
+            try {
+                $userModel = $user === null
+                    ? (Yii::$app->user->isGuest ? null : Yii::$app->user->getIdentity())
+                    : User::findOne(['id' => (int)$user]);
+            } catch (Throwable) {
+                $userModel = null;
+            }
+        }
+        $key = $userModel !== null ? (int)$userModel->id : 0;
+        if (isset($this->accessCache[$key])) {
+            return $this->accessCache[$key];
+        }
+
+        $access = self::ACCESS_GONE;
+        try {
+            $file = $this->file_id !== null ? $this->file : null;
+            if ($file !== null) {
+                $access = $userModel !== null && $file->canView($userModel) ? self::ACCESS_VISIBLE : self::ACCESS_PRIVATE;
+            }
+        } catch (Throwable $e) {
+            Yii::warning($e->getMessage(), 'metadata-cleaner');
+            $access = self::ACCESS_PRIVATE;
+        }
+
+        return $this->accessCache[$key] = $access;
+    }
+
+    /**
+     * @param User|int|string|null $user null for the current user
+     */
+    public function isVisibleTo($user = null): bool
+    {
+        return $this->accessFor($user) === self::ACCESS_VISIBLE;
+    }
+
+    /**
+     * Label shown instead of the file name when its details are hidden.
+     */
+    public static function neutralLabel(string $access): string
+    {
+        return $access === self::ACCESS_GONE
+            ? Yii::t('MetadataCleanerModule.base', 'File no longer available')
+            : Yii::t('MetadataCleanerModule.base', 'File in a private space or profile');
+    }
+
+    /**
+     * Names of the removed metadata fields. The stored values are never
+     * returned: they are kept in the database only.
+     *
+     * @return string[]
+     */
+    public function getMetadataFieldNames(): array
+    {
+        return array_map('strval', array_keys($this->getMetadataMap()));
     }
 
     /**

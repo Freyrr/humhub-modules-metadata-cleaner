@@ -53,7 +53,7 @@ class BulkCleanService
      *
      * runId changes on every start, token on every start and resume.
      *
-     * @return array{status:string,runId:string,token:string,dryRun:bool,lastId:int,total:int,processed:int,cleaned:int,unchanged:int,skipped:int,failed:int,currentFile:string|null,startedAt:string|null,updatedAt:string|null}
+     * @return array{status:string,runId:string,token:string,dryRun:bool,lastId:int,total:int,processed:int,cleaned:int,unchanged:int,skipped:int,failed:int,startedAt:string|null,updatedAt:string|null}
      */
     public function state(): array
     {
@@ -69,7 +69,6 @@ class BulkCleanService
             'unchanged' => 0,
             'skipped' => 0,
             'failed' => 0,
-            'currentFile' => null,
             'startedAt' => null,
             'updatedAt' => null,
         ];
@@ -130,7 +129,6 @@ class BulkCleanService
             'unchanged' => 0,
             'skipped' => 0,
             'failed' => 0,
-            'currentFile' => null,
             'startedAt' => $now,
             'updatedAt' => $now,
         ]);
@@ -181,7 +179,6 @@ class BulkCleanService
         $state = $this->state();
         if (in_array($state['status'], [self::STATUS_RUNNING, self::STATUS_PAUSED, self::STATUS_DONE], true)) {
             $state['status'] = self::STATUS_IDLE;
-            $state['currentFile'] = null;
             $state['updatedAt'] = date('Y-m-d H:i:s');
             $this->save($state);
         }
@@ -256,7 +253,6 @@ class BulkCleanService
         foreach ($files as $file) {
             $state['lastId'] = (int)$file->id;
             $state['processed']++;
-            $state['currentFile'] = (string)$file->file_name;
 
             try {
                 $outcome = $this->processFile($file, (bool)$state['dryRun']);
@@ -285,7 +281,6 @@ class BulkCleanService
 
         if (count($files) < max(1, $limit)) {
             $state['status'] = self::STATUS_DONE;
-            $state['currentFile'] = null;
         }
 
         // The admin may have paused, resumed, stopped or restarted the job

@@ -30,8 +30,11 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
         $('#metadata-cleaner-bulk-progress').toggle(active);
 
         var label = (cfg.labels[s] || s) + (state.dryRun && s !== 'idle' ? ' ' + cfg.labels.dryRunSuffix : '');
-        $('#metadata-cleaner-bulk-status').text(label);
-        $('#metadata-cleaner-tab-bulk').text(
+        // The status element is the only live region: write it only when
+        // the status changes, so that screen readers do not repeat it on
+        // every poll.
+        setText($('#metadata-cleaner-bulk-status'), label);
+        setText($('#metadata-cleaner-tab-bulk'),
             cfg.tabBulkLabel + ((s === 'running' || s === 'paused') ? ' (' + label + ')' : '')
         );
 
@@ -43,10 +46,19 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
         $('#metadata-cleaner-bulk-unchanged').text(state.unchanged);
         $('#metadata-cleaner-bulk-skipped').text(state.skipped);
         $('#metadata-cleaner-bulk-failed').text(state.failed);
-        $('#metadata-cleaner-bulk-current').text(
-            state.currentFile ? cfg.labels.currentFile.replace('{name}', state.currentFile) : ''
-        );
-        $('#metadata-cleaner-bulk-stalled').text(cfg.stalledText).toggle(stalled && s === 'running');
+        // The warning text is rendered once by the server: only show or
+        // hide it, so that the alert is announced when it appears.
+        var $stalled = $('#metadata-cleaner-bulk-stalled');
+        var showStalled = stalled && s === 'running';
+        if (($stalled.css('display') !== 'none') !== showStalled) {
+            $stalled.toggle(showStalled);
+        }
+    };
+
+    var setText = function ($el, text) {
+        if ($el.text() !== text) {
+            $el.text(text);
+        }
     };
 
     var update = function (res) {

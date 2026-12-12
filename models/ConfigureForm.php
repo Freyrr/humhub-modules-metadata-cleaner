@@ -71,7 +71,7 @@ class ConfigureForm extends Model
     public function attributeHints()
     {
         return [
-            'logMode' => Yii::t('MetadataCleanerModule.base', 'Values can include the GPS position and other personal data: store them only if you need them.'),
+            'logMode' => Yii::t('MetadataCleanerModule.base', 'Values can include the GPS position and other personal data: store them only if you need them. Values are stored in the database only and are never shown on these pages; file names, uploaders and field names are shown only for files you can see in HumHub.'),
             'logRetentionDays' => Yii::t('MetadataCleanerModule.base', 'Older entries are deleted automatically every day.'),
             'statsRetentionMonths' => Yii::t('MetadataCleanerModule.base', 'Monthly totals older than this are deleted automatically every day.'),
             'keepOrientation' => Yii::t('MetadataCleanerModule.base', 'Without it, some photos taken with a phone are shown rotated.'),

@@ -51,14 +51,14 @@ $bulkPercent = $bulkState['total'] > 0 ? min(100, (int)round($bulkState['process
          aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $bulkPercent ?>">
         <div class="progress-bar" id="metadata-cleaner-bulk-bar" style="width: <?= $bulkPercent ?>%"></div>
     </div>
-    <div class="d-flex flex-wrap gap-3 small" aria-live="polite">
+    <?php /* Not a live region: the counters change on every poll. Only status changes are announced (#metadata-cleaner-bulk-status). */ ?>
+    <div class="d-flex flex-wrap gap-3 small">
         <span><?= Yii::t('MetadataCleanerModule.base', 'Processed') ?>: <strong id="metadata-cleaner-bulk-processed">0</strong></span>
         <span><?= Yii::t('MetadataCleanerModule.base', 'Cleaned') ?>: <strong id="metadata-cleaner-bulk-cleaned">0</strong></span>
         <span><?= Yii::t('MetadataCleanerModule.base', 'Unchanged') ?>: <strong id="metadata-cleaner-bulk-unchanged">0</strong></span>
         <span><?= Yii::t('MetadataCleanerModule.base', 'Skipped') ?>: <strong id="metadata-cleaner-bulk-skipped">0</strong></span>
         <span><?= Yii::t('MetadataCleanerModule.base', 'Failed') ?>: <strong id="metadata-cleaner-bulk-failed">0</strong></span>
-        <span class="text-body-secondary" id="metadata-cleaner-bulk-current"></span>
     </div>
-    <div class="alert alert-warning mt-2" id="metadata-cleaner-bulk-stalled" role="alert" style="display: none;"></div>
+    <div class="alert alert-warning mt-2" id="metadata-cleaner-bulk-stalled" role="alert" style="display: none;"><?= Yii::t('MetadataCleanerModule.base', 'No progress for a while: check that the HumHub cron jobs (queue worker) are running.') ?></div>
 </div>
 </div>

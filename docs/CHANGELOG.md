@@ -1,6 +1,15 @@
 Changelog
 =========
 
+1.0.4 (December 12, 2026)
+-------------------------
+- Fix (MG-SEC-10): The *Activity* log and the log details no longer show data of files in private spaces or private profiles to system administrators who cannot see them in HumHub. The file name, the uploader and the names of the removed fields are shown only when the viewing administrator may see the file (`File::canView()`); other entries show *File in a private space or profile* with only result, format and size. Entries of files that no longer exist (rejected or deleted uploads) are always shown as *File no longer available*.
+- Chg: The values of the removed metadata are never shown in the interface. *Field names and values* still stores them, in the database only; the settings and the *Activity* tab say so.
+- Chg: Searching the log by file name only finds files the administrator can see, and the log can no longer be sorted by file name.
+- Chg: The *Existing files* job no longer shows the name of the file it is working on.
+- Enh (MG-UX-04): Accessibility of the *Existing files* tab: the live region announces only status changes; the counters are no longer a live region and the "no progress" warning is rendered once and only shown or hidden.
+- Chg: Screenshot of the *Activity* tab updated (*Size* column, neutral entry).
+
 1.0.3 (December 7, 2026)
 ------------------------
 - Enh: Accessibility of the *Existing files* tab: the progress bar has a name and reports its value (`aria-valuenow`), status and counters are announced as they change, and the "no progress" warning is an alert.

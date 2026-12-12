@@ -68,7 +68,6 @@ $this->registerJsConfig('metadataCleaner.bulk', [
     'state' => $bulkState,
     'pageDriven' => BulkCleanService::isPageDriven(),
     'pollInterval' => 3000,
-    'stalledText' => Yii::t('MetadataCleanerModule.base', 'No progress for a while: check that the HumHub cron jobs (queue worker) are running.'),
     'tabBulkLabel' => Yii::t('MetadataCleanerModule.base', 'Existing files'),
     'labels' => [
         'idle' => Yii::t('MetadataCleanerModule.base', 'Ready'),
@@ -76,7 +75,6 @@ $this->registerJsConfig('metadataCleaner.bulk', [
         'paused' => Yii::t('MetadataCleanerModule.base', 'Paused'),
         'done' => Yii::t('MetadataCleanerModule.base', 'Finished'),
         'dryRunSuffix' => Yii::t('MetadataCleanerModule.base', '(dry run)'),
-        'currentFile' => Yii::t('MetadataCleanerModule.base', 'Current file: {name}'),
     ],
     'confirm' => [
         'header' => Yii::t('MetadataCleanerModule.base', '<strong>Clean</strong> existing files'),

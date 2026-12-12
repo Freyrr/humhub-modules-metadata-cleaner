@@ -18,6 +18,8 @@ use yii\data\ActiveDataProvider;
 /* @var $dataProvider ActiveDataProvider */
 /* @var $stats array */
 
+$viewer = Yii::$app->user->getIdentity();
+
 $formatSize = static function ($before, $after) {
     if ($before === null && $after === null) {
         return '';
@@ -45,6 +47,9 @@ $filterOptions = static fn(MetadataLogSearch $model, string $attribute) => [
 ];
 ?>
 <h4 class="mt-0"><?= Yii::t('MetadataCleanerModule.base', '<strong>Log</strong>') ?></h4>
+<div class="alert alert-info">
+    <?= Yii::t('MetadataCleanerModule.base', 'The module cleans every uploaded file, including files you cannot see. For privacy, the file name and the uploader are shown only for files you can see in HumHub; other entries show only format, result and size. The values of the removed metadata are never shown.') ?>
+</div>
 <p class="text-body-secondary">
     <?= Yii::t('MetadataCleanerModule.base', 'Shows the 20 most recent entries (use the filters to search older ones). Entries older than the configured retention are deleted automatically every day.') ?>
 </p>
@@ -66,14 +71,16 @@ $filterOptions = static fn(MetadataLogSearch $model, string $attribute) => [
             'attribute' => 'file_name',
             'format' => 'raw',
             'filterInputOptions' => $filterOptions($searchModel, 'file_name'),
-            'value' => fn(MetadataLog $log) => Html::a(Html::encode($log->file_name), ['view', 'id' => $log->id]),
+            'value' => fn(MetadataLog $log) => $log->isVisibleTo($viewer)
+                ? Html::a(Html::encode($log->file_name), ['view', 'id' => $log->id])
+                : Html::a(Html::tag('em', Html::encode(MetadataLog::neutralLabel($log->accessFor($viewer)))), ['view', 'id' => $log->id], ['class' => 'text-body-secondary']),
             'headerOptions' => ['style' => 'width: 100%;'],
             'contentOptions' => ['style' => 'max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;'],
         ],
         [
             'attribute' => 'created_by',
             'filter' => false,
-            'value' => fn(MetadataLog $log) => $log->createdBy?->displayName ?? '',
+            'value' => fn(MetadataLog $log) => $log->isVisibleTo($viewer) ? ($log->createdBy?->displayName ?? '') : '—',
             'headerOptions' => ['style' => 'width: 1%; white-space: nowrap;'],
             'contentOptions' => ['style' => 'width: 1%; white-space: nowrap;'],
         ],

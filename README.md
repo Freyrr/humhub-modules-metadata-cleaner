@@ -36,7 +36,9 @@ valid.
 The module stores one row per cleaning run in its own `metadata_cleaner_log`
 table: file name, MIME type, file size before/after, detected format, outcome
 and the names of the removed metadata fields (values only if the admin enables
-it). Entries are kept for a configurable number of days (default 30) and then
+it; values are stored in the database only and never shown in the interface).
+The log pages show the file name, the uploader and the field names only for
+files the viewing administrator can see in HumHub. Entries are kept for a configurable number of days (default 30) and then
 deleted automatically. If the user who uploaded the file is deleted, the log
 row is anonymised (`created_by` is set to NULL).
 
