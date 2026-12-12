@@ -8,7 +8,7 @@ Changelog
 - Chg: Searching the log by file name only finds files the administrator can see, and the log can no longer be sorted by file name.
 - Chg: The *Existing files* job no longer shows the name of the file it is working on.
 - Enh (MG-UX-04): Accessibility of the *Existing files* tab: the live region announces only status changes; the counters are no longer a live region and the "no progress" warning is rendered once and only shown or hidden.
-- Chg: Screenshot of the *Activity* tab updated (*Size* column, neutral entry).
+- Chg: Screenshots updated: *Activity* tab (*Size* column, neutral entry), log details (field names only) and settings (new hint of the log setting).
 
 1.0.3 (December 7, 2026)
 ------------------------
