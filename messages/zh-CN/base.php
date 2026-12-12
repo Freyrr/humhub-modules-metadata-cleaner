@@ -93,4 +93,5 @@ return [
     'The file no longer exists (for example a rejected or deleted upload), so its name and uploader are not shown.' => '该文件已不存在（例如被拒绝或已删除的上传），因此不显示其名称和上传者。',
     'You cannot see this file in HumHub, so its name, uploader and removed fields are not shown.' => '你无法在 HumHub 中查看此文件，因此不显示其名称、上传者和已删除的字段。',
     'The values of the removed metadata are never shown here. With the log setting "Field names and values" they are stored in the database only.' => '已删除元数据的值绝不会在此显示。日志设置为“字段名称和值”时，它们仅保存在数据库中。',
+    'The search stopped after checking {count} entries: there may be more matching files you can see. Narrow it down with the other filters or a longer part of the file name.' => '搜索在检查 {count} 条记录后停止：可能还有更多你可以查看的匹配文件。请使用其他筛选条件或更长的文件名片段缩小范围。',
 ];

@@ -93,4 +93,5 @@ return [
     'The file no longer exists (for example a rejected or deleted upload), so its name and uploader are not shown.' => 'Il file non esiste più (per esempio un caricamento rifiutato o cancellato), quindi nome e autore del caricamento non vengono mostrati.',
     'You cannot see this file in HumHub, so its name, uploader and removed fields are not shown.' => 'Non puoi vedere questo file in HumHub, quindi nome, autore del caricamento e campi rimossi non vengono mostrati.',
     'The values of the removed metadata are never shown here. With the log setting "Field names and values" they are stored in the database only.' => 'I valori dei metadati rimossi non vengono mai mostrati qui. Con l\'impostazione del registro "Nomi dei campi e valori" sono salvati solo nel database.',
+    'The search stopped after checking {count} entries: there may be more matching files you can see. Narrow it down with the other filters or a longer part of the file name.' => 'La ricerca si è fermata dopo aver controllato {count} righe: potrebbero esserci altri file corrispondenti che puoi vedere. Restringila con gli altri filtri o con una parte più lunga del nome del file.',
 ];

@@ -259,8 +259,9 @@ class BulkCleanService
             } catch (Throwable $e) {
                 // A signed document is left unchanged on purpose.
                 $outcome = $e instanceof SignedDocumentException ? 'unchanged' : 'failed';
+                $logId = null;
                 if (!$state['dryRun']) {
-                    (new LogService($this->module))->recordFailure(
+                    $logId = (new LogService($this->module))->recordFailure(
                         $file,
                         (string)$file->file_name,
                         null,
@@ -270,9 +271,10 @@ class BulkCleanService
                     );
                 }
                 Events::logFailure(
-                    (string)$file->file_name,
                     $e,
                     $state['dryRun'] ? 'existing files job, dry run' : 'existing files job, file kept unchanged',
+                    $logId,
+                    (int)$file->id,
                 );
             }
 
