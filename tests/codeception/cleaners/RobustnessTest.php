@@ -13,6 +13,9 @@ use humhub\modules\metadataCleaner\cleaners\CleanResult;
 use humhub\modules\metadataCleaner\cleaners\FileIo;
 use humhub\modules\metadataCleaner\cleaners\FormatDetector;
 use humhub\modules\metadataCleaner\cleaners\InternalErrorException;
+use humhub\modules\metadataCleaner\cleaners\Jp2Cleaner;
+use humhub\modules\metadataCleaner\cleaners\RiffCleaner;
+use humhub\modules\metadataCleaner\cleaners\VideoCleaner;
 use humhub\modules\metadataCleaner\services\MetadataCleanerService;
 
 /**
@@ -105,6 +108,56 @@ class RobustnessTest extends CleanerTestCase
         } catch (CleanerException $e) {
             $this->assertNotInstanceOf(InternalErrorException::class, $e);
         }
+    }
+
+    /**
+     * A crafted file nesting thousands of containers must be refused with
+     * a CleanerException, not end the request with a fatal "memory
+     * exhausted" error in the recursion.
+     *
+     * @dataProvider nestedFiles
+     */
+    public function testDeeplyNestedContainersAreRefused(string $cleanerClass, string $content): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'mdcn');
+        $this->registerTmp($path);
+        file_put_contents($path, $content);
+
+        $this->expectException(CleanerException::class);
+        $this->expectExceptionMessage('nested too deeply');
+        (new $cleanerClass())->clean($path, new CleanOptions());
+    }
+
+    public static function nestedFiles(): array
+    {
+        $depth = 20000;
+
+        $boxes = '';
+        for ($i = 0; $i < $depth; $i++) {
+            $boxes .= pack('N', 8 * ($depth - $i)) . 'trak';
+        }
+        $mp4 = pack('N', 20) . 'ftypisom' . pack('N', 0) . 'isom'
+            . pack('N', 16) . 'mdat' . str_repeat("\0", 8)
+            . pack('N', 8 + strlen($boxes)) . 'moov' . $boxes;
+
+        $list = '';
+        for ($i = 0; $i < $depth; $i++) {
+            $list = 'LIST' . pack('V', 4 + strlen($list)) . 'hdrl' . $list;
+        }
+        $avi = 'RIFF' . pack('V', 4 + strlen($list)) . 'AVI ' . $list;
+
+        $jp2h = '';
+        for ($i = 0; $i < $depth; $i++) {
+            $jp2h = pack('N', 8 + strlen($jp2h)) . 'jp2h' . $jp2h;
+        }
+        $jp2 = pack('N', 12) . "jP  \x0d\x0a\x87\x0a" . pack('N', 20) . 'ftypjp2 ' . pack('N', 0) . 'jp2 '
+            . $jp2h . pack('N', 16) . 'jp2c' . str_repeat("\0", 8);
+
+        return [
+            'mp4' => [VideoCleaner::class, $mp4],
+            'avi' => [RiffCleaner::class, $avi],
+            'jp2' => [Jp2Cleaner::class, $jp2],
+        ];
     }
 
     public function testMemoryBudgetFollowsTheMemoryLimit(): void

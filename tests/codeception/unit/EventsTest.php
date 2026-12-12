@@ -251,6 +251,43 @@ class EventsTest extends HumHubDbTestCase
         $this->assertMatchesRegularExpression('/Metadata not removed \(stored file kept unchanged, log entry #\d+, file id ' . $file->id . '\)/', $text);
     }
 
+    /**
+     * Content stored by another request while a file is being cleaned (a
+     * new version, an online editor...) must not be overwritten with the
+     * old, cleaned content.
+     */
+    public function testContentReplacedWhileCleaningIsKept(): void
+    {
+        $file = $this->prepareFile();
+        $file->setStoredFileContent('placeholder');
+        // Store a JPEG with metadata without running the module.
+        $file->getStore()->setContent(file_get_contents($this->fixture('meta-plain.jpg')));
+        $file->updateAttributes(['hash_sha1' => $file->getStore()->checksum(), 'size' => $file->getStore()->fileSize()]);
+
+        $fileId = $file->id;
+        Yii::$container->set(MetadataCleanerService::class, static fn($c, $params) => new class (...$params) extends MetadataCleanerService {
+            public function cleanPath(string $path): \humhub\modules\metadataCleaner\cleaners\CleanResult
+            {
+                $result = parent::cleanPath($path);
+                // Meanwhile, another request stores a new version.
+                $stored = File::findOne(['id' => $GLOBALS['mdcRaceFileId']]);
+                $stored->getStore()->setContent('NEW VERSION');
+                $stored->updateAttributes(['hash_sha1' => sha1('NEW VERSION'), 'size' => 11]);
+
+                return $result;
+            }
+        });
+        $GLOBALS['mdcRaceFileId'] = $fileId;
+        try {
+            $result = Events::cleanStoredFile(File::findOne(['id' => $fileId]), $this->module());
+        } finally {
+            unset($GLOBALS['mdcRaceFileId']);
+        }
+
+        $this->assertFalse($result->changed);
+        $this->assertSame('NEW VERSION', File::findOne(['id' => $fileId])->getStore()->getContent());
+    }
+
     private function failCleaningWith(\Throwable $error): void
     {
         Yii::$container->set(MetadataCleanerService::class, static fn() => new class ($error) extends MetadataCleanerService {

@@ -40,6 +40,9 @@ final class AsfCleaner implements CleanerInterface
     private const OBJECT_HEADER = 24;
 
     /** Objects that are containers: reserved bytes then child objects. */
+    /** Deepest nesting of container objects accepted (real files use 1). */
+    public const MAX_DEPTH = 32;
+
     private const CONTAINER_SKIP = [
         self::GUID_HEADER_EXT => 22,
     ];
@@ -96,8 +99,11 @@ final class AsfCleaner implements CleanerInterface
      * @param array<int, int> $patches offset => zero bytes
      * @param MetadataBlock[] $removed
      */
-    private function walk($fh, int $start, int $end, string $path, array &$patches, array &$removed, CleanOptions $options): void
+    private function walk($fh, int $start, int $end, string $path, array &$patches, array &$removed, CleanOptions $options, int $depth = 0): void
     {
+        if ($depth > self::MAX_DEPTH) {
+            throw new CleanerException('Objects nested too deeply.');
+        }
         $pos = $start;
         while ($pos + self::OBJECT_HEADER <= $end) {
             $head = IsoBmff::readAt($fh, $pos, self::OBJECT_HEADER);
@@ -123,7 +129,7 @@ final class AsfCleaner implements CleanerInterface
                     $patches[$pos + self::OBJECT_HEADER] = $size - self::OBJECT_HEADER;
                 }
             } elseif (isset(self::CONTAINER_SKIP[$guid])) {
-                $this->walk($fh, $pos + self::OBJECT_HEADER + self::CONTAINER_SKIP[$guid], $pos + $size, $location, $patches, $removed, $options);
+                $this->walk($fh, $pos + self::OBJECT_HEADER + self::CONTAINER_SKIP[$guid], $pos + $size, $location, $patches, $removed, $options, $depth + 1);
             }
 
             $pos += $size;

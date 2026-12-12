@@ -28,6 +28,9 @@ final class RiffCleaner implements CleanerInterface
 
     private const FREE_TYPES = ['JUNK', 'PAD '];
 
+    /** Deepest nesting of LIST chunks accepted (real files use 2 or 3). */
+    public const MAX_DEPTH = 32;
+
     public function clean(string $path, CleanOptions $options): CleanResult
     {
         $data = FileIo::read($path);
@@ -79,8 +82,11 @@ final class RiffCleaner implements CleanerInterface
      *
      * @param MetadataBlock[] $removed
      */
-    private function cleanChunks(string $data, int $start, int $end, string $formType, array &$removed, CleanOptions $options, string $path = ''): string
+    private function cleanChunks(string $data, int $start, int $end, string $formType, array &$removed, CleanOptions $options, string $path = '', int $depth = 0): string
     {
+        if ($depth > self::MAX_DEPTH) {
+            throw new CleanerException('Chunks nested too deeply.');
+        }
         $out = '';
         $pos = $start;
         while ($pos + 8 <= $end) {
@@ -105,7 +111,7 @@ final class RiffCleaner implements CleanerInterface
                     continue;
                 }
                 if ($size >= 4 && in_array($listType, self::CONTAINER_LIST_TYPES, true)) {
-                    $inner = $this->cleanChunks($body, 4, $size, $formType, $removed, $options, $location);
+                    $inner = $this->cleanChunks($body, 4, $size, $formType, $removed, $options, $location, $depth + 1);
                     $out .= $fourcc . pack('V', 4 + strlen($inner)) . $listType . $inner . ($size & 1 && (4 + strlen($inner)) & 1 ? "\x00" : '');
                     // Repad to even.
                     if (strlen($out) % 2 === 1) {

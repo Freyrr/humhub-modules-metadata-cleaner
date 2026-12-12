@@ -312,6 +312,22 @@ class DocumentCleanersTest extends CleanerTestCase
         $this->assertSame('2026-11-04', $fields['SVG:dc:date'] ?? null);
     }
 
+    public function testSvgStylesheetInstructionIsRemoved(): void
+    {
+        $path = $this->copyFixture('meta.svg');
+        file_put_contents($path, '<?xml version="1.0"?>' . "\n"
+            . '<?xml-stylesheet type="text/xsl" href="https://example.org/evil.xsl"?>' . "\n"
+            . '<?xml-stylesheet type="text/css" href="style.css"?>' . "\n"
+            . '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="5"/></svg>');
+
+        $result = (new MetadataCleanerService())->cleanPath($path);
+
+        $this->assertTrue($result->changed);
+        $svg = file_get_contents($path);
+        $this->assertStringNotContainsString('xml-stylesheet', $svg);
+        $this->assertStringContainsString('<rect', $svg);
+    }
+
     public function testSvgWithEntitiesIsRejected(): void
     {
         $path = $this->copyFixture('meta.svg');

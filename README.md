@@ -75,7 +75,10 @@ first).
   It builds a runner with HumHub 1.19.5 and Codeception (a few minutes the
   first time), starts a MariaDB container, prepares the test database, runs
   both suites and removes the database again. Arguments are passed to
-  codecept, e.g. `tests/bin/run-humhub-tests.sh functional LogPrivacyCest`.
+  codecept, e.g. `tests/bin/run-humhub-tests.sh functional LogPrivacyCest`;
+  `tests/bin/run-humhub-tests.sh cleaners` runs the cleaner suite in the same
+  image (with exiftool; ffmpeg, ImageMagick and the other integrity tools
+  are only in the GitHub CI, the tests that need them are skipped).
   Without the scripts: `docker compose -f tests/docker-compose.test.yml run --rm --build tests`.
 - The same tests in an existing HumHub test installation, from the module's
   `tests` folder: `HUMHUB_PATH=/path/to/humhub codecept run unit,functional`

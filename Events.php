@@ -248,6 +248,7 @@ class Events
      */
     public static function cleanStoredFile(File $file, Module $module): CleanResult
     {
+        $hashBefore = self::storedHash($file);
         $tmp = self::copyToTemp($file, $module);
         if ($tmp === null) {
             return CleanResult::notHandled();
@@ -261,6 +262,16 @@ class Events
         }
         try {
             $result = $module->getCleanerService()->cleanPath($tmp);
+            if ($result->changed && self::replacedMeanwhile($file, $hashBefore, (int)filesize($original))) {
+                // Another request (a new version, an online editor, the REST
+                // API) stored new content while this one was being cleaned,
+                // which can take a while for large videos. Writing now would
+                // put the old content back: leave the new one, whose own
+                // "new stored file" event cleans it.
+                Yii::info(sprintf('File id %d was replaced while it was being cleaned; the new content is left as it is.', (int)$file->id), 'metadata-cleaner');
+
+                return CleanResult::notHandled();
+            }
             if ($result->changed) {
                 try {
                     $file->getStore()->setByPath($tmp);
@@ -283,6 +294,39 @@ class Events
             @unlink($tmp);
             @unlink($original);
         }
+    }
+
+    /**
+     * Hash of the stored content as recorded in the database now, not the
+     * one of the (possibly old) model in memory.
+     */
+    private static function storedHash(File $file): ?string
+    {
+        if ($file->id === null) {
+            return null;
+        }
+        $hash = File::find()->select('hash_sha1')->where(['id' => $file->id])->scalar();
+
+        return $hash === false || $hash === null ? null : (string)$hash;
+    }
+
+    /**
+     * Whether the stored content changed since it was copied for cleaning:
+     * the hash in the database (updated by HumHub after storing new
+     * content) or the size of the stored file differ.
+     */
+    private static function replacedMeanwhile(File $file, ?string $hashBefore, int $sizeBefore): bool
+    {
+        if ($file->id === null) {
+            return false;
+        }
+        if (self::storedHash($file) !== $hashBefore) {
+            return true;
+        }
+        $store = $file->getStore();
+        clearstatcache();
+
+        return !$store->has() || (int)$store->fileSize() !== $sizeBefore;
     }
 
     /**

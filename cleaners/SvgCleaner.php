@@ -25,7 +25,12 @@ use DOMProcessingInstruction;
  * Scripts removed: <script> and <handler> elements, <foreignObject> (HTML
  * content), embedded <iframe>, <embed> and <object>, every on* event
  * attribute, links and animations to "javascript:" or "data:" HTML URLs,
- * and styles with script expressions. Documents with entity declarations
+ * styles with script expressions and processing instructions such as
+ * <?xml-stylesheet?> (an XSLT stylesheet can add scripts).
+ *
+ * Kept: references to external images, fonts and styles (http/https),
+ * which are part of the drawing; see "What the module does not cover" in
+ * MANUAL.md. Documents with entity declarations
  * are refused, so nothing hidden in entities can come back.
  */
 final class SvgCleaner implements CleanerInterface
@@ -94,9 +99,15 @@ final class SvgCleaner implements CleanerInterface
         $this->fields = [];
         $this->removedCount = 0;
         foreach (iterator_to_array($doc->childNodes) as $child) {
-            if ($child instanceof DOMDocumentType || $child instanceof DOMComment
-                || ($child instanceof DOMProcessingInstruction && $child->target !== 'xml-stylesheet')) {
-                $this->remove($child, 'SVG:' . ($child instanceof DOMDocumentType ? 'DOCTYPE' : 'comment'), $child instanceof DOMComment ? $child->data : '');
+            // Every processing instruction goes, "xml-stylesheet" included:
+            // an XSLT stylesheet (type="text/xsl") can add scripts when the
+            // SVG is opened as a document.
+            if ($child instanceof DOMDocumentType || $child instanceof DOMComment || $child instanceof DOMProcessingInstruction) {
+                $this->remove($child, 'SVG:' . match (true) {
+                    $child instanceof DOMDocumentType => 'DOCTYPE',
+                    $child instanceof DOMProcessingInstruction => $child->target,
+                    default => 'comment',
+                }, $child instanceof DOMComment ? $child->data : '');
             }
         }
         $this->walk($root);
