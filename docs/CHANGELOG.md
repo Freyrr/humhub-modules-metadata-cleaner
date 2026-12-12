@@ -1,13 +1,16 @@
 Changelog
 =========
 
+1.0.6 (December 12, 2026)
+-------------------------
+- Fix: MP4/MOV, AVI/WAV, JPEG 2000 and WMV files with abnormally deep nesting are refused as files that cannot be cleaned, instead of ending the request with a fatal memory error; the MP4 header is only read when it fits in the free memory.
+- Fix: SVG files lose their `<?xml-stylesheet?>` instructions (an XSLT stylesheet can add scripts).
+- Fix: A stored file replaced by a new version while it is being cleaned keeps the new content.
+
 1.0.5 (December 12, 2026)
 -------------------------
 - Fix: In the log, a file whose post or other owner no longer exists, or belongs to an uninstalled module, is shown as a neutral entry instead of being treated as visible to everyone.
 - Fix: Filtering or sorting the log keeps the *Activity* tab open.
-- Fix: MP4/MOV, AVI/WAV, JPEG 2000 and WMV files with abnormally deep nesting are refused as files that cannot be cleaned, instead of ending the request with a fatal memory error; the MP4 header is only read when it fits in the free memory.
-- Fix: SVG files lose their `<?xml-stylesheet?>` instructions (an XSLT stylesheet can add scripts).
-- Fix: A stored file replaced by a new version while it is being cleaned keeps the new content.
 - Enh: The HumHub-bound tests (unit and functional, with the MG-SEC-10 permission tests) run in Docker with one command: `tests/bin/run-humhub-tests.sh` or `tests\bin\run-humhub-tests.cmd`.
 
 1.0.4 (December 12, 2026)
