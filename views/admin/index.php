@@ -20,6 +20,7 @@ use yii\helpers\Url;
 /* @var $dataProvider ActiveDataProvider */
 /* @var $stats array */
 /* @var $bulkState array */
+/* @var $activeTab string settings, bulk or activity */
 
 Yii::setAlias('@metadataCleanerTabs', $this->context->module->getViewPath() . '/admin/tabs');
 ?>
@@ -38,16 +39,18 @@ Yii::setAlias('@metadataCleanerTabs', $this->context->module->getViewPath() . '/
                 [
                     'label' => Yii::t('MetadataCleanerModule.base', 'Settings'),
                     'view' => 'settings',
-                    'active' => true,
+                    'active' => $activeTab === 'settings',
                 ],
                 [
                     'label' => Yii::t('MetadataCleanerModule.base', 'Existing files'),
                     'view' => 'bulk',
+                    'active' => $activeTab === 'bulk',
                     'linkOptions' => ['id' => 'metadata-cleaner-tab-bulk'],
                 ],
                 [
                     'label' => Yii::t('MetadataCleanerModule.base', 'Activity'),
                     'view' => 'activity',
+                    'active' => $activeTab === 'activity',
                 ],
             ],
             'params' => [
@@ -66,6 +69,8 @@ $this->registerJsConfig('metadataCleaner.bulk', [
     'controlUrl' => Url::to(['bulk-clean']),
     'stepUrl' => Url::to(['bulk-clean-step']),
     'state' => $bulkState,
+    // Shown at once when the job was already stalled before the page loaded.
+    'stalled' => BulkCleanService::isStalled($bulkState),
     'pageDriven' => BulkCleanService::isPageDriven(),
     'pollInterval' => 3000,
     'tabBulkLabel' => Yii::t('MetadataCleanerModule.base', 'Existing files'),

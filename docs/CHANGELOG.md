@@ -1,6 +1,15 @@
 Changelog
 =========
 
+1.0.5 (December 12, 2026)
+-------------------------
+- Fix: In the log, a file whose owner (post, comment...) no longer exists or belongs to an uninstalled module is shown as *File no longer available*, and a file attached to a record that is not a content as private. `File::canView()` treats such files as visible to everyone.
+- Enh: The owners of the listed files are loaded with their content and space or profile in one query per content type, instead of several queries per row.
+- Fix: Filtering or sorting the log keeps the *Activity* tab open, and *Back to the log* returns to it.
+- Fix: The "no progress" warning of the *Existing files* job is shown at once when the job was already stalled before the page was opened.
+- Chg: A log search by file name is sorted by the database like the unfiltered list (no second sort in PHP).
+- Chg: More checks in the log permission tests (saved records, attached file, administrator not a member), new tests for files without owner and for the active tab.
+
 1.0.4 (December 12, 2026)
 -------------------------
 - Fix (MG-SEC-10): The *Activity* log and the log details no longer show data of files in private spaces or private profiles to system administrators who cannot see them in HumHub. The file name, the uploader and the names of the removed fields are shown only when the viewing administrator may see the file (`File::canView()`); other entries show *File in a private space or profile* with only result, format and size. Entries of files that no longer exist (rejected or deleted uploads) are always shown as *File no longer available*.

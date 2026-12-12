@@ -19,6 +19,9 @@ use yii\data\ActiveDataProvider;
 /* @var $stats array */
 
 $viewer = Yii::$app->user->getIdentity();
+// Owners of the listed files (posts, comments...) and their spaces or
+// profiles in a few queries, for the permission checks of the rows.
+MetadataLog::preloadOwners($dataProvider->getModels());
 
 $formatSize = static function ($before, $after) {
     if ($before === null && $after === null) {
@@ -61,6 +64,8 @@ $filterOptions = static fn(MetadataLogSearch $model, string $attribute) => [
 <?= GridView::widget([
     'dataProvider' => $dataProvider,
     'filterModel' => $searchModel,
+    // Keeps the Activity tab open after filtering.
+    'filterUrl' => ['index', 'tab' => 'activity'],
     // Scrolls horizontally on small screens instead of widening the page.
     'options' => ['class' => 'grid-view table-responsive'],
     'tableOptions' => ['class' => 'table table-hover'],

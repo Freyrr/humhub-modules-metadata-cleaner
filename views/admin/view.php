@@ -19,7 +19,7 @@ $fieldNames = $visible ? $log->getMetadataFieldNames() : [];
 ?>
 <div class="panel panel-default">
     <div class="panel-heading">
-        <?= Html::a(Yii::t('MetadataCleanerModule.base', 'Back to the log'), ['index'], ['class' => 'float-end']) ?>
+        <?= Html::a(Yii::t('MetadataCleanerModule.base', 'Back to the log'), ['index', 'tab' => 'activity'], ['class' => 'float-end']) ?>
         <?php if ($visible): ?>
             <strong><?= Html::encode($log->file_name) ?></strong>
         <?php else: ?>

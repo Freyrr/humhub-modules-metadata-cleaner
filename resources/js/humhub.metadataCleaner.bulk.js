@@ -136,7 +136,7 @@ humhub.module('metadataCleaner.bulk', function (module, require, $) {
         clearTimeout(timer);
         timer = null;
         state = module.config.state;
-        stalled = false;
+        stalled = !!module.config.stalled;
         $('#metadata-cleaner-bulk-start').on('click', start);
         $('#metadata-cleaner-bulk-pause').on('click', function () {
             control('pause');

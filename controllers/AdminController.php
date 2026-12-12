@@ -47,7 +47,15 @@ class AdminController extends Controller
         $searchModel = new MetadataLogSearch();
         $dataProvider = $searchModel->search(Yii::$app->request->get(), Yii::$app->user->getIdentity());
 
+        // Filtering or sorting the log reloads the page: stay on its tab.
+        $request = Yii::$app->request;
+        $activeTab = (string)$request->get('tab', '');
+        if (!in_array($activeTab, ['settings', 'bulk', 'activity'], true)) {
+            $activeTab = $request->get('MetadataLogSearch') !== null || $request->get('sort') !== null ? 'activity' : 'settings';
+        }
+
         return $this->render('index', [
+            'activeTab' => $activeTab,
             'model' => $form,
             'searchModel' => $searchModel,
             'dataProvider' => $dataProvider,

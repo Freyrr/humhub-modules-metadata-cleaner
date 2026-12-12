@@ -8,8 +8,6 @@ namespace humhub\modules\metadataCleaner\models;
 
 use humhub\modules\user\models\User;
 use yii\data\ActiveDataProvider;
-use yii\data\ArrayDataProvider;
-use yii\data\BaseDataProvider;
 use yii\data\Sort;
 
 /**
@@ -41,7 +39,7 @@ class MetadataLogSearch extends MetadataLog
     /**
      * @param User|null $viewer user the list is for; null for the current user
      */
-    public function search(array $params, ?User $viewer = null): BaseDataProvider
+    public function search(array $params, ?User $viewer = null): ActiveDataProvider
     {
         $query = MetadataLog::find()->with(['createdBy', 'file']);
         // Not sortable by file name: the position of the neutral rows would
@@ -77,27 +75,30 @@ class MetadataLogSearch extends MetadataLog
         $sort = new Sort($sortConfig);
         $query->orderBy($sort->getOrders());
 
-        $models = [];
+        $ids = [];
         $scanned = 0;
-        foreach ($query->each(100) as $log) {
-            /** @var MetadataLog $log */
-            if ($log->isVisibleTo($viewer)) {
-                $models[] = $log;
-                if (count($models) >= self::PAGE_SIZE) {
-                    break;
+        foreach ($query->batch(100) as $batch) {
+            MetadataLog::preloadOwners($batch);
+            foreach ($batch as $log) {
+                /** @var MetadataLog $log */
+                if ($log->isVisibleTo($viewer)) {
+                    $ids[] = (int)$log->id;
+                    if (count($ids) >= self::PAGE_SIZE) {
+                        break 2;
+                    }
                 }
-            }
-            if (++$scanned >= self::MAX_SCANNED) {
-                $this->scanLimitReached = true;
-                break;
+                if (++$scanned >= self::MAX_SCANNED) {
+                    $this->scanLimitReached = true;
+                    break 2;
+                }
             }
         }
 
-        return new ArrayDataProvider([
-            'allModels' => $models,
+        // The rows found, sorted by the database like the unfiltered list.
+        return new ActiveDataProvider([
+            'query' => MetadataLog::find()->with(['createdBy', 'file'])->where(['id' => $ids === [] ? [0] : $ids]),
             'pagination' => false,
             'sort' => $sortConfig,
-            'modelClass' => MetadataLog::class,
         ]);
     }
 }

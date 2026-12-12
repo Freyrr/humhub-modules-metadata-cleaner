@@ -13,6 +13,7 @@ use humhub\modules\post\models\Post;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\models\User;
 use metadataCleaner\FunctionalTester;
+use PHPUnit\Framework\Assert;
 use Yii;
 
 /**
@@ -27,12 +28,16 @@ class LogPrivacyCest
 {
     private const PRIVATE_FILE = 'holiday-in-private-space.jpg';
     private const GONE_FILE = 'rejected-upload.jpg';
+    private const ORPHAN_FILE = 'file-of-deleted-post.jpg';
+    private const UNKNOWN_FILE = 'file-of-uninstalled-module.jpg';
     private const FIELD = 'EXIF:GPS:GPSLatitude';
     private const VALUE = '45.4641943 N';
     private const SERIAL = 'SN-0042-SECRET';
 
     private int $privateLogId;
     private int $goneLogId;
+    private int $orphanLogId;
+    private int $unknownLogId;
 
     public function _before(FunctionalTester $I): void
     {
@@ -40,24 +45,74 @@ class LogPrivacyCest
         Yii::$app->user->switchIdentity(User::findOne(['id' => 2]));
         $post = new Post(Space::findOne(['id' => 5]));
         $post->message = 'Private post';
-        $post->save();
+        Assert::assertTrue($post->save(), 'the private post is saved');
 
-        $file = new File();
-        $file->file_name = self::PRIVATE_FILE;
-        $file->mime_type = 'image/jpeg';
-        $file->size = 1000;
-        $file->save();
+        $file = $this->newFile(self::PRIVATE_FILE);
         $post->fileManager->attach($file);
+        $file = File::findOne(['id' => $file->id]);
+        Assert::assertSame(Post::class, $file->object_model, 'the file is attached to the post');
+        Assert::assertSame((int)$post->id, (int)$file->object_id);
+        Assert::assertFalse($post->content->isPublic(), 'the post is private');
+
+        // A file of a post that was deleted afterwards, and one attached to
+        // a class that no longer exists (module uninstalled).
+        $orphan = $this->newFile(self::ORPHAN_FILE);
+        $orphan->updateAttributes(['object_model' => Post::class, 'object_id' => 999999]);
+        Assert::assertNull(Post::findOne(['id' => 999999]), 'the owner post does not exist');
+        $unknown = $this->newFile(self::UNKNOWN_FILE);
+        $unknown->updateAttributes(['object_model' => 'humhub\\modules\\uninstalled\\models\\Thing', 'object_id' => 1]);
         Yii::$app->user->logout();
 
         $this->privateLogId = $this->logRow($file->id, $file->guid, self::PRIVATE_FILE, 2);
         // Rejected upload: no file record was ever stored.
         $this->goneLogId = $this->logRow(null, null, self::GONE_FILE, 2);
+        $this->orphanLogId = $this->logRow($orphan->id, $orphan->guid, self::ORPHAN_FILE, 2);
+        $this->unknownLogId = $this->logRow($unknown->id, $unknown->guid, self::UNKNOWN_FILE, 2);
+    }
+
+    /**
+     * File::canView() treats a file whose owner is missing as public: the
+     * log shows it as a neutral entry instead.
+     */
+    public function testFilesWithoutOwnerAreNeutral(FunctionalTester $I): void
+    {
+        $I->amAdmin();
+        foreach ([$this->orphanLogId, $this->unknownLogId] as $id) {
+            $I->amOnRoute('/metadata-cleaner/admin/view', ['id' => $id]);
+            $I->seeResponseCodeIs(200);
+            $I->see('File no longer available');
+            $I->dontSee(self::ORPHAN_FILE);
+            $I->dontSee(self::UNKNOWN_FILE);
+            $I->dontSee(self::FIELD);
+        }
+    }
+
+    public function testFilteringKeepsTheActivityTabOpen(FunctionalTester $I): void
+    {
+        $I->amAdmin();
+        $I->amOnRoute('/metadata-cleaner/admin', ['tab' => 'activity', 'MetadataLogSearch' => ['format' => 'jpeg']]);
+        $I->see('Activity', 'a.nav-link.active[data-bs-toggle="tab"]');
+        $I->amOnRoute('/metadata-cleaner/admin', ['MetadataLogSearch' => ['format' => 'jpeg']]);
+        $I->see('Activity', 'a.nav-link.active[data-bs-toggle="tab"]');
+    }
+
+    private function newFile(string $name): File
+    {
+        $file = new File();
+        $file->file_name = $name;
+        $file->mime_type = 'image/jpeg';
+        $file->size = 1000;
+        Assert::assertTrue($file->save(), 'the file is saved');
+
+        return $file;
     }
 
     public function testAdminNotMemberSeesNeutralRow(FunctionalTester $I): void
     {
         $I->amUser('AdminNotMember');
+        Assert::assertSame(8, (int)Yii::$app->user->id, 'logged in as AdminNotMember');
+        Assert::assertTrue(Yii::$app->user->isAdmin(), 'AdminNotMember is a system administrator');
+        Assert::assertFalse(Space::findOne(['id' => 5])->isMember(8), 'AdminNotMember is not a member of Space 5');
         $I->amOnRoute('/metadata-cleaner/admin', ['tab' => 'activity']);
         $I->seeResponseCodeIs(200);
         $I->see('File in a private space or profile');

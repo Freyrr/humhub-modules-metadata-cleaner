@@ -7,6 +7,10 @@
 namespace humhub\modules\metadataCleaner\models;
 
 use humhub\components\ActiveRecord;
+use yii\db\ActiveRecord as DbActiveRecord;
+use humhub\interfaces\ViewableInterface;
+use humhub\modules\content\components\ContentActiveRecord;
+use humhub\modules\content\components\ContentAddonActiveRecord;
 use humhub\modules\file\models\File;
 use humhub\modules\user\models\User;
 use Throwable;
@@ -56,11 +60,14 @@ class MetadataLog extends ActiveRecord
     private array $accessCache = [];
 
     /**
-     * @var array<string, bool> File::canView() results per user and file
-     *     owner (the content the file is attached to), shared by all rows
-     *     of a request: files of the same post are checked once.
+     * @var array<string, string> access per user and file owner (the
+     *     content the file is attached to), shared by all rows of a
+     *     request: files of the same post are checked once.
      */
     private static array $ownerAccess = [];
+
+    /** @var array<string, array<int, DbActiveRecord|null>> owners by class and id, null when missing */
+    private static array $owners = [];
 
     /** Whether a failed permission check was already logged in this request. */
     private static bool $accessErrorLogged = false;
@@ -153,14 +160,11 @@ class MetadataLog extends ActiveRecord
         try {
             $file = $this->file_id !== null ? $this->file : null;
             if ($file !== null) {
-                $access = $userModel !== null && self::fileVisible($file, $userModel) ? self::ACCESS_VISIBLE : self::ACCESS_PRIVATE;
+                $access = $userModel !== null ? self::fileAccess($file, $userModel) : self::ACCESS_PRIVATE;
             }
         } catch (Throwable $e) {
-            // Fail closed. Logged once per request, not once per row.
-            if (!self::$accessErrorLogged) {
-                self::$accessErrorLogged = true;
-                Yii::warning('Permission check of a log entry failed, entries are shown as private: ' . $e->getMessage(), 'metadata-cleaner');
-            }
+            // Fail closed.
+            self::logAccessError($e);
             $access = self::ACCESS_PRIVATE;
         }
 
@@ -168,17 +172,109 @@ class MetadataLog extends ActiveRecord
     }
 
     /**
-     * File::canView(), reusing the result for files attached to the same
-     * content: the check loads the content and its space or profile.
+     * Same rules as File::canView(), with two differences:
+     *
+     * - a file whose owner (the post, comment or other record it is attached
+     *   to) no longer exists, or whose owner class is unknown (module
+     *   uninstalled) or not a content, is never visible: File::canView()
+     *   would treat it as public;
+     * - owners and their content are loaded once per request, in batches
+     *   by preloadOwners(), and the result is reused for every file of the
+     *   same owner.
+     *
+     * @return string one of the ACCESS_* constants
      */
-    private static function fileVisible(File $file, User $user): bool
+    private static function fileAccess(File $file, User $user): string
     {
-        if ($file->public || empty($file->object_model)) {
-            return $file->canView($user);
+        if ($file->public) {
+            // Explicitly public (HumHub 1.18.4+): everyone may download it.
+            return self::ACCESS_VISIBLE;
+        }
+        if (empty($file->object_model)) {
+            // Not attached (yet): HumHub lets only its creator see it.
+            return $file->canView($user) ? self::ACCESS_VISIBLE : self::ACCESS_PRIVATE;
         }
         $key = $user->id . '|' . $file->object_model . '|' . $file->object_id;
+        if (isset(self::$ownerAccess[$key])) {
+            return self::$ownerAccess[$key];
+        }
 
-        return self::$ownerAccess[$key] ??= $file->canView($user);
+        $owner = self::owner((string)$file->object_model, (int)$file->object_id);
+        if ($owner === null) {
+            $access = self::ACCESS_GONE;
+        } elseif ($owner instanceof ViewableInterface) {
+            $access = $owner->canView($user) ? self::ACCESS_VISIBLE : self::ACCESS_PRIVATE;
+        } elseif ($owner instanceof ContentActiveRecord || $owner instanceof ContentAddonActiveRecord) {
+            $content = $owner->content;
+            $access = $content !== null && $content->canView($user) ? self::ACCESS_VISIBLE : self::ACCESS_PRIVATE;
+        } else {
+            // Not a content: no permission to check against, fail closed.
+            $access = self::ACCESS_PRIVATE;
+        }
+
+        return self::$ownerAccess[$key] = $access;
+    }
+
+    /**
+     * Loads the owners of the files of the given rows, with their content
+     * and its space or profile, in one query per owner class instead of
+     * several per row.
+     *
+     * @param MetadataLog[] $logs rows with the file relation loaded
+     */
+    public static function preloadOwners(array $logs): void
+    {
+        try {
+            $ids = [];
+            foreach ($logs as $log) {
+                $file = $log->file_id !== null ? $log->file : null;
+                if ($file !== null && !empty($file->object_model) && !array_key_exists((int)$file->object_id, self::$owners[$file->object_model] ?? [])) {
+                    $ids[(string)$file->object_model][(int)$file->object_id] = true;
+                }
+            }
+            foreach ($ids as $class => $classIds) {
+                $classIds = array_keys($classIds);
+                foreach ($classIds as $id) {
+                    self::$owners[$class][$id] = null;
+                }
+                if (!self::isOwnerClass($class)) {
+                    continue;
+                }
+                $query = $class::find()->where([$class::tableName() . '.id' => $classIds]);
+                if (is_subclass_of($class, ContentActiveRecord::class) || is_subclass_of($class, ContentAddonActiveRecord::class)) {
+                    $query->with('content.contentContainer');
+                }
+                foreach ($query->all() as $owner) {
+                    self::$owners[$class][(int)$owner->id] = $owner;
+                }
+            }
+        } catch (Throwable $e) {
+            // The owners are then loaded one by one by fileAccess().
+            self::logAccessError($e);
+        }
+    }
+
+    private static function owner(string $class, int $id): ?DbActiveRecord
+    {
+        if (!array_key_exists($id, self::$owners[$class] ?? [])) {
+            self::$owners[$class][$id] = self::isOwnerClass($class) ? $class::findOne(['id' => $id]) : null;
+        }
+
+        return self::$owners[$class][$id];
+    }
+
+    private static function isOwnerClass(string $class): bool
+    {
+        return class_exists($class) && is_subclass_of($class, DbActiveRecord::class);
+    }
+
+    private static function logAccessError(Throwable $e): void
+    {
+        // Logged once per request, not once per row.
+        if (!self::$accessErrorLogged) {
+            self::$accessErrorLogged = true;
+            Yii::warning('Permission check of a log entry failed, entries are shown as private: ' . $e->getMessage(), 'metadata-cleaner');
+        }
     }
 
     /**
