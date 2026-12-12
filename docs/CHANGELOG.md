@@ -1,15 +1,11 @@
 Changelog
 =========
 
-1.0.6 (December 12, 2026)
--------------------------
-- Enh: The HumHub-bound tests (unit and functional, with the MG-SEC-10 permission tests) run in Docker with one command: `tests/bin/run-humhub-tests.sh` or `tests\bin\run-humhub-tests.cmd`.
-- Fix: The number in the message of a stopped name search is formatted for the language (5.000 in Italian).
-
 1.0.5 (December 12, 2026)
 -------------------------
 - Fix: In the log, a file whose post or other owner no longer exists, or belongs to an uninstalled module, is shown as a neutral entry instead of being treated as visible to everyone.
 - Fix: Filtering or sorting the log keeps the *Activity* tab open.
+- Enh: The HumHub-bound tests (unit and functional, with the MG-SEC-10 permission tests) run in Docker with one command: `tests/bin/run-humhub-tests.sh` or `tests\bin\run-humhub-tests.cmd`.
 
 1.0.4 (December 12, 2026)
 -------------------------
