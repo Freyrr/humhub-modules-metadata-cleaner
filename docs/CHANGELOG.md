@@ -5,6 +5,7 @@ Changelog
 -------------------------
 - Fix: In the log, a file whose post or other owner no longer exists, or belongs to an uninstalled module, is shown as a neutral entry instead of being treated as visible to everyone.
 - Fix: Filtering or sorting the log keeps the *Activity* tab open.
+- Enh: The HumHub-bound tests (unit and functional, with the MG-SEC-10 permission tests) run in Docker with one command: `tests/bin/run-humhub-tests.sh` or `tests\bin\run-humhub-tests.cmd`.
 
 1.0.4 (December 12, 2026)
 -------------------------

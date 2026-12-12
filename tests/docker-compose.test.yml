@@ -1,0 +1,33 @@
+# Runs the HumHub-bound tests of the module (unit and functional suites,
+# with LogPrivacyCest and the other permission tests) against HumHub 1.19.5,
+# in Docker, with one command from the module root:
+#
+#   docker compose -f tests/docker-compose.test.yml run --rm --build tests
+#
+# Then remove the database container:
+#
+#   docker compose -f tests/docker-compose.test.yml down -v
+#
+# tests/bin/run-humhub-tests.sh and tests/bin/run-humhub-tests.cmd do both.
+# The first run builds the runner image (a few minutes); later runs reuse it.
+# Extra arguments select suites or tests, e.g.
+#   docker compose -f tests/docker-compose.test.yml run --rm tests functional LogPrivacyCest
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+    # The HumHub test configuration connects to 127.0.0.1 as root/root.
+    tmpfs:
+      - /var/lib/mysql
+
+  tests:
+    build:
+      context: humhub-tests
+      args:
+        HUMHUB_VERSION: v1.19.5
+    depends_on: [db]
+    # Shares the network of the database, so that 127.0.0.1 reaches it.
+    network_mode: "service:db"
+    volumes:
+      - ../:/module

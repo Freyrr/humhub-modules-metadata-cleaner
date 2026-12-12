@@ -58,7 +58,7 @@ $filterOptions = static fn(MetadataLogSearch $model, string $attribute) => [
 </p>
 <?php if ($searchModel->scanLimitReached) : ?>
     <div class="alert alert-warning">
-        <?= Yii::t('MetadataCleanerModule.base', 'The search stopped after checking {count} entries: there may be more matching files you can see. Narrow it down with the other filters or a longer part of the file name.', ['count' => MetadataLogSearch::MAX_SCANNED]) ?>
+        <?= Yii::t('MetadataCleanerModule.base', 'The search stopped after checking {count} entries: there may be more matching files you can see. Narrow it down with the other filters or a longer part of the file name.', ['count' => Yii::$app->formatter->asInteger(MetadataLogSearch::MAX_SCANNED)]) ?>
     </div>
 <?php endif; ?>
 <?= GridView::widget([
