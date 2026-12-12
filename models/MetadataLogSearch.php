@@ -23,6 +23,9 @@ class MetadataLogSearch extends MetadataLog
     /** Most rows read while looking for files the viewer may see by name. */
     public const MAX_SCANNED = 5000;
 
+    /** True when a name search stopped at MAX_SCANNED entries before filling the page. */
+    public bool $scanLimitReached = false;
+
     public function rules()
     {
         return [
@@ -85,6 +88,7 @@ class MetadataLogSearch extends MetadataLog
                 }
             }
             if (++$scanned >= self::MAX_SCANNED) {
+                $this->scanLimitReached = true;
                 break;
             }
         }

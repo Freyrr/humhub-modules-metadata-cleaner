@@ -138,23 +138,26 @@ class Events
             // error of the module or the server is never the user's fault:
             // in both cases the file is stored as it was uploaded.
             $reject = $module->getOnError() === Module::ON_ERROR_REJECT && self::isUncleanableFile($e);
-            self::logFailure($file->file_name, $e, $reject ? 'file rejected' : 'file kept unchanged');
+            if ($reject) {
+                $file->addError('uploadedFile', self::rejectMessage((string)$file->file_name));
+            }
             if (!$reject && !$e instanceof SignedDocumentException && !self::isUncleanableFile($e)) {
                 self::queueWarning($file);
             }
+            $logId = null;
             try {
                 $format = self::detectFormat($file->uploadedFile->tempName);
                 if ($reject) {
-                    $file->addError('uploadedFile', self::rejectMessage((string)$file->file_name));
-                    (new LogService($module))->recordFailure(null, (string)$file->file_name, $format, $e, MetadataLog::STATUS_REJECTED, LogService::SOURCE_UPLOAD, (int)@filesize($file->uploadedFile->tempName));
+                    $logId = (new LogService($module))->recordFailure(null, (string)$file->file_name, $format, $e, MetadataLog::STATUS_REJECTED, LogService::SOURCE_UPLOAD, (int)@filesize($file->uploadedFile->tempName));
                 } else {
                     $hash = (string)sha1_file($file->uploadedFile->tempName);
                     self::$handledUploads[$hash] = true;
-                    (new LogService($module))->recordFailure(null, (string)$file->file_name, $format, $e, MetadataLog::STATUS_PASSED, LogService::SOURCE_UPLOAD, (int)@filesize($file->uploadedFile->tempName), $hash);
+                    $logId = (new LogService($module))->recordFailure(null, (string)$file->file_name, $format, $e, MetadataLog::STATUS_PASSED, LogService::SOURCE_UPLOAD, (int)@filesize($file->uploadedFile->tempName), $hash);
                 }
             } catch (Throwable $logError) {
                 Yii::error($logError, 'metadata-cleaner');
             }
+            self::logFailure($e, $reject ? 'upload rejected' : 'upload kept unchanged', $logId, null);
         }
     }
 
@@ -219,8 +222,7 @@ class Events
             // the content of an existing file, and deleting it would destroy
             // the user's file with all its versions. The content is kept as
             // stored and the failure is logged.
-            self::logFailure($file->file_name, $e, 'file kept unchanged');
-            (new LogService($module))->recordFailure(
+            $logId = (new LogService($module))->recordFailure(
                 $file,
                 (string)$file->file_name,
                 null,
@@ -228,6 +230,7 @@ class Events
                 MetadataLog::STATUS_PASSED,
                 LogService::SOURCE_STORED,
             );
+            self::logFailure($e, 'stored file kept unchanged', $logId, $file->id !== null ? (int)$file->id : null);
             self::handledMap()[$file] = (string)$file->hash_sha1;
             return;
         }
@@ -433,14 +436,28 @@ class Events
      * cannot handle is a problem of the file (warning), anything else is an
      * error of the module or the server (error, with the stack trace).
      *
-     * @param string $outcome what happened to the file, e.g. "file kept unchanged"
+     * The message never contains the file name: the HumHub log is visible
+     * to every system administrator, also to those who may not see the
+     * file (private spaces and profiles). It refers to the entry of the
+     * module log, which applies the permission checks, and to the file id.
+     *
+     * @param string $outcome what happened to the file, e.g. "upload kept unchanged"
+     * @param int|null $logId id of the module log entry, if one was written
+     * @param int|null $fileId id of the stored file, if there is one
      */
-    public static function logFailure(?string $fileName, Throwable $e, string $outcome): void
+    public static function logFailure(Throwable $e, string $outcome, ?int $logId, ?int $fileId): void
     {
+        $refs = [];
+        if ($logId !== null) {
+            $refs[] = 'log entry #' . $logId;
+        }
+        if ($fileId !== null) {
+            $refs[] = 'file id ' . $fileId;
+        }
         $message = sprintf(
-            'Metadata of "%s" not removed (%s): %s',
-            (string)$fileName,
+            'Metadata not removed (%s%s): %s',
             $outcome,
+            $refs !== [] ? ', ' . implode(', ', $refs) : '',
             $e->getMessage(),
         );
         if ($e instanceof SignedDocumentException) {

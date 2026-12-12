@@ -7,6 +7,9 @@ Changelog
 - Chg: The values of the removed metadata are never shown in the interface. *Field names and values* still stores them, in the database only; the settings and the *Activity* tab say so.
 - Chg: Searching the log by file name only finds files the administrator can see, and the log can no longer be sorted by file name.
 - Chg: The *Existing files* job no longer shows the name of the file it is working on.
+- Chg: Messages of the module in the HumHub log (*Administration > Information > Logging*) no longer contain the file name, as every system administrator can read that log: they refer to the module log entry (`log entry #123`) and to the file id.
+- Enh: A name search that stops after checking 5,000 entries says so on the *Activity* tab; documented in `MANUAL.md`.
+- Enh: Permission checks of the log reuse the result for files of the same content, and a failing check writes one warning per request instead of one per entry.
 - Enh (MG-UX-04): Accessibility of the *Existing files* tab: the live region announces only status changes; the counters are no longer a live region and the "no progress" warning is rendered once and only shown or hidden.
 - Chg: Screenshots updated: *Activity* tab (*Size* column, neutral entry), log details (field names only) and settings (new hint of the log setting).
 

@@ -216,6 +216,41 @@ class EventsTest extends HumHubDbTestCase
         ])->exists(), 'the failure is logged and the file kept');
     }
 
+    /**
+     * MG-SEC-10: the HumHub log is visible to every system administrator,
+     * also to those who may not see the file: it never gets the file name,
+     * only the module log entry and the file id.
+     */
+    public function testHumHubLogNeverContainsTheFileName(): void
+    {
+        $previous = Yii::getLogger();
+        $logger = new \yii\log\Logger(['flushInterval' => 100000, 'traceLevel' => 0]);
+        Yii::setLogger($logger);
+        try {
+
+        // Stored content that cannot be cleaned.
+        $file = $this->prepareFile();
+        $file->updateAttributes(['file_name' => 'secret-stored-name.jpg']);
+        $file->setStoredFileContent(file_get_contents($this->fixture('broken.jpg')));
+        // Upload that cannot be cleaned, kept and rejected.
+        $this->upload('broken.jpg', 'image/jpeg', 'secret-upload-name.jpg')->validate();
+        $this->module()->settings->set('onError', Module::ON_ERROR_REJECT);
+        $this->upload('broken.jpg', 'image/jpeg', 'secret-rejected-name.jpg')->validate();
+        } finally {
+            Yii::setLogger($previous);
+        }
+
+        $messages = array_filter(
+            $logger->messages,
+            static fn($m) => $m[2] === 'metadata-cleaner',
+        );
+        $this->assertNotEmpty($messages);
+        $text = implode("\n", array_map(static fn($m) => is_string($m[0]) ? $m[0] : (string)$m[0], $messages));
+        $this->assertStringNotContainsString('secret-', $text);
+        $this->assertMatchesRegularExpression('/Metadata not removed \(upload kept unchanged, log entry #\d+\)/', $text);
+        $this->assertMatchesRegularExpression('/Metadata not removed \(stored file kept unchanged, log entry #\d+, file id ' . $file->id . '\)/', $text);
+    }
+
     private function failCleaningWith(\Throwable $error): void
     {
         Yii::$container->set(MetadataCleanerService::class, static fn() => new class ($error) extends MetadataCleanerService {

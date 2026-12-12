@@ -56,6 +56,16 @@ class MetadataLog extends ActiveRecord
     private array $accessCache = [];
 
     /**
+     * @var array<string, bool> File::canView() results per user and file
+     *     owner (the content the file is attached to), shared by all rows
+     *     of a request: files of the same post are checked once.
+     */
+    private static array $ownerAccess = [];
+
+    /** Whether a failed permission check was already logged in this request. */
+    private static bool $accessErrorLogged = false;
+
+    /**
      * @inheritdoc
      */
     public static function tableName()
@@ -143,14 +153,32 @@ class MetadataLog extends ActiveRecord
         try {
             $file = $this->file_id !== null ? $this->file : null;
             if ($file !== null) {
-                $access = $userModel !== null && $file->canView($userModel) ? self::ACCESS_VISIBLE : self::ACCESS_PRIVATE;
+                $access = $userModel !== null && self::fileVisible($file, $userModel) ? self::ACCESS_VISIBLE : self::ACCESS_PRIVATE;
             }
         } catch (Throwable $e) {
-            Yii::warning($e->getMessage(), 'metadata-cleaner');
+            // Fail closed. Logged once per request, not once per row.
+            if (!self::$accessErrorLogged) {
+                self::$accessErrorLogged = true;
+                Yii::warning('Permission check of a log entry failed, entries are shown as private: ' . $e->getMessage(), 'metadata-cleaner');
+            }
             $access = self::ACCESS_PRIVATE;
         }
 
         return $this->accessCache[$key] = $access;
+    }
+
+    /**
+     * File::canView(), reusing the result for files attached to the same
+     * content: the check loads the content and its space or profile.
+     */
+    private static function fileVisible(File $file, User $user): bool
+    {
+        if ($file->public || empty($file->object_model)) {
+            return $file->canView($user);
+        }
+        $key = $user->id . '|' . $file->object_model . '|' . $file->object_id;
+
+        return self::$ownerAccess[$key] ??= $file->canView($user);
     }
 
     /**

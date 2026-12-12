@@ -165,8 +165,9 @@ class LogService
      * @param string $status MetadataLog::STATUS_PASSED or MetadataLog::STATUS_REJECTED;
      *     a SignedDocumentException is always recorded as MetadataLog::STATUS_SIGNED
      * @param string|null $contentHash SHA1 of the content stored (unchanged upload), to link the row later
+     * @return int|null id of the log row, null when the log is off or the row could not be written
      */
-    public function recordFailure(?File $file, string $fileName, ?string $format, Throwable $error, string $status, string $source, ?int $size = null, ?string $contentHash = null): void
+    public function recordFailure(?File $file, string $fileName, ?string $format, Throwable $error, string $status, string $source, ?int $size = null, ?string $contentHash = null): ?int
     {
         if ($error instanceof SignedDocumentException) {
             // Not an error: the document is kept unchanged on purpose.
@@ -179,7 +180,7 @@ class LogService
         });
 
         if ($this->module->getLogMode() === Module::LOG_OFF) {
-            return;
+            return null;
         }
 
         try {
@@ -191,8 +192,12 @@ class LogService
             $log->size_after = $status !== MetadataLog::STATUS_REJECTED ? $log->size_before : null;
             $log->content_hash = $contentHash;
             $this->save($log);
+
+            return $log->id !== null ? (int)$log->id : null;
         } catch (Throwable $e) {
             Yii::error($e, 'metadata-cleaner');
+
+            return null;
         }
     }
 

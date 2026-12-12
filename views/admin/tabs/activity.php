@@ -53,6 +53,11 @@ $filterOptions = static fn(MetadataLogSearch $model, string $attribute) => [
 <p class="text-body-secondary">
     <?= Yii::t('MetadataCleanerModule.base', 'Shows the 20 most recent entries (use the filters to search older ones). Entries older than the configured retention are deleted automatically every day.') ?>
 </p>
+<?php if ($searchModel->scanLimitReached) : ?>
+    <div class="alert alert-warning">
+        <?= Yii::t('MetadataCleanerModule.base', 'The search stopped after checking {count} entries: there may be more matching files you can see. Narrow it down with the other filters or a longer part of the file name.', ['count' => MetadataLogSearch::MAX_SCANNED]) ?>
+    </div>
+<?php endif; ?>
 <?= GridView::widget([
     'dataProvider' => $dataProvider,
     'filterModel' => $searchModel,
