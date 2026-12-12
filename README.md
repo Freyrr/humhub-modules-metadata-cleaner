@@ -69,9 +69,16 @@ first).
 
 - Cleaner tests, no HumHub needed:
   `cd tests && codecept run cleaners -c codeception.cleaners.yml`
-- HumHub integration tests (unit and functional), from the module's `tests`
-  folder of a HumHub test installation:
-  `HUMHUB_PATH=/path/to/humhub codecept run unit,functional`
+- HumHub integration tests (unit and functional, including the permission
+  tests of the log), with Docker only, from the module root:
+  `tests/bin/run-humhub-tests.sh` (Windows: `tests\bin\run-humhub-tests.cmd`).
+  It builds a runner with HumHub 1.19.5 and Codeception (a few minutes the
+  first time), starts a MariaDB container, prepares the test database, runs
+  both suites and removes the database again. Arguments are passed to
+  codecept, e.g. `tests/bin/run-humhub-tests.sh functional LogPrivacyCest`.
+  Without the scripts: `docker compose -f tests/docker-compose.test.yml run --rm --build tests`.
+- The same tests in an existing HumHub test installation, from the module's
+  `tests` folder: `HUMHUB_PATH=/path/to/humhub codecept run unit,functional`
 
 ## Development
 
