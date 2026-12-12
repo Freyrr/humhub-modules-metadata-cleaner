@@ -6,6 +6,13 @@
 set -e
 
 HUMHUB=/humhub
+
+# The cleaner suite needs no HumHub and no database.
+if [ "$1" = "cleaners" ]; then
+    shift
+    cd /module/tests
+    exec "$HUMHUB/protected/vendor/bin/codecept" run cleaners -c codeception.cleaners.yml "$@"
+fi
 TESTS=$HUMHUB/protected/humhub/tests
 
 echo "Waiting for the database..."

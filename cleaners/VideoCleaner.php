@@ -6,6 +6,8 @@
 
 namespace humhub\modules\metadataCleaner\cleaners;
 
+use humhub\modules\metadataCleaner\services\MetadataCleanerService;
+
 /**
  * Removes metadata from MP4, MOV, 3GP and M4A files.
  *
@@ -33,6 +35,13 @@ final class VideoCleaner implements CleanerInterface
 
     /** Containers walked to find nested metadata and the chunk offset tables. */
     private const CONTAINERS = ['trak', 'mdia', 'minf', 'stbl', 'edts', 'dinf', 'mvex'];
+
+    /**
+     * Deepest nesting of container boxes accepted below "moov". Real files
+     * use 5 or 6 levels; a crafted file nesting thousands of boxes would
+     * otherwise exhaust the memory with the recursion.
+     */
+    public const MAX_DEPTH = 32;
 
     private const METADATA_BOXES = ['udta', 'meta'];
 
@@ -83,7 +92,8 @@ final class VideoCleaner implements CleanerInterface
             throw new CleanerException('No media data found.');
         }
         $moovBox = $moovs[0];
-        if ($moovBox['size'] > self::MAX_MOOV_BYTES) {
+        // The "moov" box is read into memory: keep it within the free memory.
+        if ($moovBox['size'] > min(self::MAX_MOOV_BYTES, MetadataCleanerService::memoryBudget())) {
             throw new CleanerException('The "moov" box is too large.');
         }
         $moov = IsoBmff::readAt($fh, $moovBox['start'], $moovBox['size']);
@@ -137,8 +147,11 @@ final class VideoCleaner implements CleanerInterface
      * @param MetadataBlock[] $removed
      * @param int[] $chunkOffsets
      */
-    private function walk(string $data, int $start, int $end, string $path, int $base, array &$patches, array &$removed, array &$chunkOffsets, CleanOptions $options): void
+    private function walk(string $data, int $start, int $end, string $path, int $base, array &$patches, array &$removed, array &$chunkOffsets, CleanOptions $options, int $depth = 0): void
     {
+        if ($depth > self::MAX_DEPTH) {
+            throw new CleanerException('Boxes nested too deeply.');
+        }
         foreach (IsoBmff::boxes($data, $start, $end) as $box) {
             $type = $box['type'];
             $location = $path . '/' . IsoBmff::printable($type);
@@ -168,7 +181,7 @@ final class VideoCleaner implements CleanerInterface
                 continue;
             }
             if (in_array($type, self::CONTAINERS, true)) {
-                $this->walk($data, $box['start'] + $box['header'], $box['start'] + $box['size'], $location, $base, $patches, $removed, $chunkOffsets, $options);
+                $this->walk($data, $box['start'] + $box['header'], $box['start'] + $box['size'], $location, $base, $patches, $removed, $chunkOffsets, $options, $depth + 1);
             }
         }
     }

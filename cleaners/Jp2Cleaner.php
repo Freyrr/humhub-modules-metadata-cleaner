@@ -26,6 +26,9 @@ final class Jp2Cleaner implements CleanerInterface
 
     private const CONTAINERS = ['jp2h'];
 
+    /** Deepest nesting of container boxes accepted (real files use 1). */
+    public const MAX_DEPTH = 32;
+
     public function clean(string $path, CleanOptions $options): CleanResult
     {
         $fh = @fopen($path, 'rb');
@@ -70,8 +73,11 @@ final class Jp2Cleaner implements CleanerInterface
      * @param array<int, array{size: int, large: bool}> $patches
      * @param MetadataBlock[] $removed
      */
-    private function planBox($fh, array $box, string $path, array &$patches, array &$removed, CleanOptions $options): void
+    private function planBox($fh, array $box, string $path, array &$patches, array &$removed, CleanOptions $options, int $depth = 0): void
     {
+        if ($depth > self::MAX_DEPTH) {
+            throw new CleanerException('Boxes nested too deeply.');
+        }
         $type = $box['type'];
         $location = $path === '' ? IsoBmff::printable($type) : $path . '/' . IsoBmff::printable($type);
         if (in_array($type, self::METADATA_BOXES, true)) {
@@ -100,7 +106,7 @@ final class Jp2Cleaner implements CleanerInterface
             $body = IsoBmff::readAt($fh, $box['start'] + $box['header'], $box['size'] - $box['header']);
             foreach (IsoBmff::boxes($body, 0, strlen($body)) as $child) {
                 $child['start'] += $box['start'] + $box['header'];
-                $this->planBox($fh, $child, $location, $patches, $removed, $options);
+                $this->planBox($fh, $child, $location, $patches, $removed, $options, $depth + 1);
             }
         }
     }
