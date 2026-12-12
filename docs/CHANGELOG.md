@@ -3,24 +3,15 @@ Changelog
 
 1.0.5 (December 12, 2026)
 -------------------------
-- Fix: In the log, a file whose owner (post, comment...) no longer exists or belongs to an uninstalled module is shown as *File no longer available*, and a file attached to a record that is not a content as private. `File::canView()` treats such files as visible to everyone.
-- Enh: The owners of the listed files are loaded with their content and space or profile in one query per content type, instead of several queries per row.
-- Fix: Filtering or sorting the log keeps the *Activity* tab open, and *Back to the log* returns to it.
-- Fix: The "no progress" warning of the *Existing files* job is shown at once when the job was already stalled before the page was opened.
-- Chg: A log search by file name is sorted by the database like the unfiltered list (no second sort in PHP).
-- Chg: More checks in the log permission tests (saved records, attached file, administrator not a member), new tests for files without owner and for the active tab.
+- Fix: In the log, a file whose post or other owner no longer exists, or belongs to an uninstalled module, is shown as a neutral entry instead of being treated as visible to everyone.
+- Fix: Filtering or sorting the log keeps the *Activity* tab open.
 
 1.0.4 (December 12, 2026)
 -------------------------
-- Fix (MG-SEC-10): The *Activity* log and the log details no longer show data of files in private spaces or private profiles to system administrators who cannot see them in HumHub. The file name, the uploader and the names of the removed fields are shown only when the viewing administrator may see the file (`File::canView()`); other entries show *File in a private space or profile* with only result, format and size. Entries of files that no longer exist (rejected or deleted uploads) are always shown as *File no longer available*.
-- Chg: The values of the removed metadata are never shown in the interface. *Field names and values* still stores them, in the database only; the settings and the *Activity* tab say so.
-- Chg: Searching the log by file name only finds files the administrator can see, and the log can no longer be sorted by file name.
-- Chg: The *Existing files* job no longer shows the name of the file it is working on.
-- Chg: Messages of the module in the HumHub log (*Administration > Information > Logging*) no longer contain the file name, as every system administrator can read that log: they refer to the module log entry (`log entry #123`) and to the file id.
-- Enh: A name search that stops after checking 5,000 entries says so on the *Activity* tab; documented in `MANUAL.md`.
-- Enh: Permission checks of the log reuse the result for files of the same content, and a failing check writes one warning per request instead of one per entry.
-- Enh (MG-UX-04): Accessibility of the *Existing files* tab: the live region announces only status changes; the counters are no longer a live region and the "no progress" warning is rendered once and only shown or hidden.
-- Chg: Screenshots updated: *Activity* tab (*Size* column, neutral entry), log details (field names only) and settings (new hint of the log setting).
+- Fix (MG-SEC-10): The *Activity* log and the log details show the file name, the uploader and the names of the removed fields only to administrators who may see the file in HumHub; other entries show *File in a private space or profile* (or *File no longer available* for rejected or deleted uploads) with only result, format and size. The values of the removed metadata are never shown: *Field names and values* stores them in the database only.
+- Fix: Messages of the module in the HumHub log no longer contain the file name.
+- Enh (MG-UX-04): The live region of the *Existing files* tab announces only status changes, without the file name.
+- Chg (MG-LIST-04): Screenshots updated (*Size* column).
 
 1.0.3 (December 7, 2026)
 ------------------------
