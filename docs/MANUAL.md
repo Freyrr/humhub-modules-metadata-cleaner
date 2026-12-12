@@ -18,7 +18,7 @@ When such a file is shared in a social network, every member who can download it
 | Setting | Default | Description |
 |---|---|---|
 | File types to clean | all | Files of unticked types are stored as uploaded, with their metadata. |
-| Log of removed metadata | Field names only | *Off*, *Field names only* or *Field names and values*. Values can contain personal data such as the GPS position. |
+| Log of removed metadata | Field names only | *Off*, *Field names only* or *Field names and values*. Values can contain personal data such as the GPS position. Values are stored in the database only: the module never shows them in the interface (see *Activity log* below). |
 | Keep log entries for (days) | 30 | Older entries are deleted by the daily cron job. |
 | Keep statistics for (months) | 3 | Monthly statistics buckets older than this are deleted by the daily cron job. The two retention settings are grouped under *Data retention rules* in the form. |
 | Keep the photo orientation tag | yes | Keeps only the EXIF Orientation tag, so phone photos are not shown rotated. |
@@ -93,7 +93,19 @@ Removing data that is not needed is a basic principle of privacy laws around the
 
 > **Not legal advice.** This list is for information only. The module removes metadata from uploaded files; it does not by itself make a platform compliant with any law. Compliance depends on how the whole platform is run. Ask a qualified lawyer or your data protection officer about your obligations.
 
-Note that the optional log of the module can itself store personal data (for example a GPS position, if values are logged). By default it stores field names only and deletes entries after 30 days.
+Note that the optional log of the module can itself store personal data (for example a GPS position, if values are logged). By default it stores field names only and deletes entries after 30 days. Logged values are never shown in the interface.
+
+## Activity log
+
+The *Log* section of the *Activity* tab lists the 20 most recent entries; a click on an entry opens its details. The module cleans every uploaded file, including files in private spaces and private profiles, but the log respects HumHub permissions: by default a system administrator cannot see the content of a private space they are not a member of, and the log does not reveal it either.
+
+- **Files the administrator can see** (the file's own `canView()` check, which follows the permissions of the post, comment or other content it belongs to): file name, uploader, result, format, size and, on the details page, the names of the removed fields.
+- **Files the administrator cannot see** (private spaces they are not a member of, private profiles): a neutral entry *File in a private space or profile* with only date, result, format, MIME type and size.
+- **Files that no longer exist** (rejected uploads, deleted files): always a neutral entry *File no longer available*, whoever looks, since there is nothing left to check the permission against.
+- **Values** of the removed metadata are never shown, whatever the log setting. With *Field names and values* they are stored in the database only, for example for an audit by the data protection officer.
+- Searching by file name only finds files the administrator can see, and the list cannot be sorted by file name.
+
+The *Existing files* job does not show the name of the file it is working on, for the same reason.
 
 ## Statistics
 
@@ -107,7 +119,7 @@ The settings page is split into three tabs: *Settings* (the form below), *Existi
 
 Files uploaded **before** the module was enabled are not touched automatically. Two ways to clean them retroactively:
 
-- **Admin UI** — the *Existing files* tab of the module settings page starts a job with **Start**, **Pause**, **Resume** and **Stop** buttons, live counters and an optional *Dry run* that only reports what would change. A real run asks for confirmation first. The job runs in the HumHub background queue in batches of 15 files, so it goes on after the page is closed and large videos do not hit web request time limits; it needs the HumHub cron jobs (queue worker) to be running, and the tab shows a warning when a running job has made no progress for 15 minutes. When the queue is configured to run jobs inside the web request (the `Sync` or `Instant` driver, mostly on development systems), the page itself drives the batches while it is open, and closing it pauses the work without losing progress.
+- **Admin UI** — the *Existing files* tab of the module settings page starts a job with **Start**, **Pause**, **Resume** and **Stop** buttons, live counters (screen readers announce only status changes) and an optional *Dry run* that only reports what would change. A real run asks for confirmation first. The job runs in the HumHub background queue in batches of 15 files, so it goes on after the page is closed and large videos do not hit web request time limits; it needs the HumHub cron jobs (queue worker) to be running, and the tab shows a warning when a running job has made no progress for 15 minutes. When the queue is configured to run jobs inside the web request (the `Sync` or `Instant` driver, mostly on development systems), the page itself drives the batches while it is open, and closing it pauses the work without losing progress.
 - **Console** — `php yii metadata-cleaner/clean` processes every stored file in one run (see below).
 
 > **Make a backup first.** A real run rewrites the stored files of the enabled types and cannot be undone. Back up the file storage (`uploads/file`) before you start, and use *Dry run* to see what would change. Files that cannot be cleaned are left as they are and logged; they are never deleted.
