@@ -1,6 +1,11 @@
 Changelog
 =========
 
+1.0.7 (December 13, 2026)
+-------------------------
+- Fix: The check for a stored file replaced during cleaning no longer calls `fileSize()` on storage managers that do not provide it (it is not part of `StorageManagerInterface`); the hash check alone decides there.
+- Chg: README and CHANGELOG say that the Docker test scripts and `tests/docker-compose.test.yml` are in the GitHub repository, not in the Marketplace package.
+
 1.0.6 (December 12, 2026)
 -------------------------
 - Fix: MP4/MOV, AVI/WAV, JPEG 2000 and WMV files with abnormally deep nesting are refused as files that cannot be cleaned, instead of ending the request with a fatal memory error; the MP4 header is only read when it fits in the free memory.
@@ -11,7 +16,7 @@ Changelog
 -------------------------
 - Fix: In the log, a file whose post or other owner no longer exists, or belongs to an uninstalled module, is shown as a neutral entry instead of being treated as visible to everyone.
 - Fix: Filtering or sorting the log keeps the *Activity* tab open.
-- Enh: The HumHub-bound tests (unit and functional, with the MG-SEC-10 permission tests) run in Docker with one command: `tests/bin/run-humhub-tests.sh` or `tests\bin\run-humhub-tests.cmd`.
+- Enh: The HumHub-bound tests (unit and functional, with the MG-SEC-10 permission tests) run in Docker with one command: `tests/bin/run-humhub-tests.sh` or `tests\bin\run-humhub-tests.cmd` (in the GitHub repository, not in the Marketplace package).
 
 1.0.4 (December 12, 2026)
 -------------------------

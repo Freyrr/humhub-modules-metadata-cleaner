@@ -313,7 +313,9 @@ class Events
     /**
      * Whether the stored content changed since it was copied for cleaning:
      * the hash in the database (updated by HumHub after storing new
-     * content) or the size of the stored file differ.
+     * content) or the size of the stored file differ. The size is only
+     * compared when the storage manager offers fileSize(), which is not part
+     * of StorageManagerInterface; otherwise the hash check alone decides.
      */
     private static function replacedMeanwhile(File $file, ?string $hashBefore, int $sizeBefore): bool
     {
@@ -326,7 +328,11 @@ class Events
         $store = $file->getStore();
         clearstatcache();
 
-        return !$store->has() || (int)$store->fileSize() !== $sizeBefore;
+        if (!$store->has()) {
+            return true;
+        }
+
+        return method_exists($store, 'fileSize') && (int)$store->fileSize() !== $sizeBefore;
     }
 
     /**

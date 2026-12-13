@@ -70,7 +70,10 @@ first).
 - Cleaner tests, no HumHub needed:
   `cd tests && codecept run cleaners -c codeception.cleaners.yml`
 - HumHub integration tests (unit and functional, including the permission
-  tests of the log), with Docker only, from the module root:
+  tests of the log), with Docker only, from the module root of a clone of the
+  [GitHub repository](https://github.com/Freyrr/humhub-modules-metadata-cleaner)
+  (the scripts below and `tests/docker-compose.test.yml` are not part of the
+  Marketplace package):
   `tests/bin/run-humhub-tests.sh` (Windows: `tests\bin\run-humhub-tests.cmd`).
   It builds a runner with HumHub 1.19.5 and Codeception (a few minutes the
   first time), starts a MariaDB container, prepares the test database, runs

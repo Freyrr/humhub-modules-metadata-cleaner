@@ -39,10 +39,10 @@ final class AsfCleaner implements CleanerInterface
 
     private const OBJECT_HEADER = 24;
 
-    /** Objects that are containers: reserved bytes then child objects. */
     /** Deepest nesting of container objects accepted (real files use 1). */
     public const MAX_DEPTH = 32;
 
+    /** Objects that are containers: reserved bytes then child objects. */
     private const CONTAINER_SKIP = [
         self::GUID_HEADER_EXT => 22,
     ];
