@@ -64,7 +64,7 @@ class EventsTest extends HumHubDbTestCase
     }
 
     /**
-     * DMCA §1202: by default the copyright information of an upload is kept
+     * By default the copyright information of an upload is kept
      * and everything else is removed.
      */
     public function testCopyrightIsKeptByDefault(): void

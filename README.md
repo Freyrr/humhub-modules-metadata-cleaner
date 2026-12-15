@@ -1,8 +1,10 @@
 # Metadata Cleaner for HumHub
 
 HumHub module that removes privacy-sensitive metadata (EXIF, XMP, IPTC, GPS,
-author and device data) from files uploaded by users — images, videos, audio,
+device and editing data) from files uploaded by users — images, videos, audio,
 camera RAW, PDF and Office/OpenDocument files — **without re-encoding them**.
+By default, the copyright information of photos and videos (author, copyright
+notice, credit, usage terms) is kept; one setting removes it too.
 
 - Requires HumHub 1.19+
 - PHP 8.2+
@@ -29,8 +31,8 @@ valid.
   *Existing files* tab of the settings or the console command)
 - Optional audit log of removed fields with configurable retention
 - Optional preservation of the EXIF orientation tag
-- Copyright information (author, copyright notice, credit, usage terms) kept
-  by default, as the DMCA (17 U.S.C. §1202) requires
+- Keep the copyright information (author, copyright notice, credit, usage
+  terms) of photos and videos, on by default
 - Works with any HumHub storage driver (local, S3, ...)
 
 ## Data stored
@@ -76,7 +78,8 @@ first).
   with their metadata untouched, taken from the
   [metadata-extractor-images](https://github.com/drewnoakes/metadata-extractor-images)
   collection (free to use). They are not in the repository: download them
-  once with `php tests/bin/fetch-real-samples.php` (about 115 MB, checked
+  once with `php tests/bin/fetch-real-samples.php` (in the GitHub repository,
+  not in the Marketplace package; about 115 MB, checked
   against the SHA-256 in `tests/codeception/_data/real-world/manifest.json`),
   then `RealWorldSamplesTest` checks that nothing private is left, that only
   the copyright information is kept when asked, that the pictures and sound

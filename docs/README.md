@@ -1,13 +1,13 @@
 # Metadata Cleaner
 
-Removes hidden metadata (GPS position, device, author and editing data) from images, videos, audio files and documents uploaded to HumHub, before they are stored. Only the metadata is removed: pictures, sound and video are not re-encoded, so there is no loss of quality.
+Removes hidden metadata (GPS position, device and editing data) from images, videos, audio files and documents uploaded to HumHub, before they are stored. Only the metadata is removed: pictures, sound and video are not re-encoded, so there is no loss of quality.
 
 ## Key Features
 
 - **Clean on upload:** every new file is cleaned automatically, on every upload path (web, REST API, imports, other modules).
 - **Many formats:** JPEG, PNG, WebP, GIF, HEIC/AVIF, TIFF and RAW images, common video and audio formats, PDF, Office and OpenDocument files, each of which can be switched on or off.
 - **Content-based detection:** the file type is read from the file content, so a renamed file is still cleaned.
-- **DMCA compliant:** the author, copyright notice, credit and usage terms of photos and videos are kept by default (17 U.S.C. §1202), everything else is removed; one setting turns this off.
+- **Keep the copyright information (author, copyright notice, credit, usage terms):** on by default, the author, copyright notice, credit and usage terms of photos and videos are kept and everything else is removed; one setting removes them too.
 - **No loss of quality:** colour profiles and, optionally, the photo orientation tag are kept, so files are shown as before.
 - **Signed documents untouched:** digitally signed PDF and Office files are stored unchanged, so their signature stays valid.
 - **Safe failure:** a file that cannot be cleaned is stored unchanged or rejected, as configured, and stored files are never deleted.
