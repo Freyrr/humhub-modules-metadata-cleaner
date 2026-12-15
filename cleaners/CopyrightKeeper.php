@@ -21,7 +21,8 @@ use DOMElement;
  * Kept fields:
  * - EXIF: Artist, Copyright (and Orientation when the cleaner asks for it);
  * - IPTC: By-line, Credit, CopyrightNotice (and the coded character set);
- * - XMP: dc:creator, dc:rights, every xmpRights property, photoshop:Credit.
+ * - XMP: dc:creator, dc:rights, every xmpRights property, photoshop:Credit,
+ *   tiff:Artist and tiff:Copyright, PLUS CopyrightOwner, ImageCreator and Licensor.
  *
  * The built blocks are deterministic: building again from a built block
  * gives the same bytes, so a file cleaned once is not changed again.
@@ -42,6 +43,8 @@ final class CopyrightKeeper
         'http://purl.org/dc/elements/1.1/' => ['creator', 'rights'],
         'http://ns.adobe.com/xap/1.0/rights/' => null,
         'http://ns.adobe.com/photoshop/1.0/' => ['Credit'],
+        'http://ns.adobe.com/tiff/1.0/' => ['Artist', 'Copyright'],
+        'http://ns.useplus.org/ldf/xmp/1.0/' => ['CopyrightOwner', 'ImageCreator', 'Licensor'],
     ];
 
     private const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
@@ -137,18 +140,6 @@ final class CopyrightKeeper
         }
 
         return "MM\x00\x2A" . pack('N', 8) . $ifd . pack('N', 0) . $data;
-    }
-
-    /**
-     * True when a TIFF block holds nothing but what the cleaners write
-     * themselves when keeping the copyright: it can stay as it is.
-     */
-    public static function isOwnExif(string $tiff, bool $keepOrientation): bool
-    {
-        $orientation = $keepOrientation ? TiffHeader::orientation($tiff) : null;
-        $expected = self::buildExif($orientation !== 1 ? $orientation : null, self::exifTags($tiff));
-
-        return $expected !== null && $expected === $tiff;
     }
 
     /**
@@ -282,7 +273,7 @@ final class CopyrightKeeper
 
     /**
      * A new XMP packet holding only the copyright properties of the given
-     * packet, with the names of those properties for the log, or null when
+     * packet (or packets, merged), with the names of those properties for the log, or null when
      * the packet has none (or cannot be read safely).
      *
      * @param int $size exact size of the packet in bytes, reached with
@@ -290,32 +281,16 @@ final class CopyrightKeeper
      *     When the packet does not fit, null is returned.
      * @return array{0: string, 1: string[]}|null
      */
-    public static function buildXmp(string $packet, int $size = 0): ?array
+    public static function buildXmp(string|array $packets, int $size = 0): ?array
     {
-        if (strlen($packet) > self::MAX_XMP_BYTES) {
-            return null;
+        $sources = [];
+        foreach ((array)$packets as $packet) {
+            $source = self::parseXmp($packet);
+            if ($source !== null) {
+                $sources[] = $source;
+            }
         }
-        $start = strpos($packet, '<');
-        if ($start === false) {
-            return null;
-        }
-        $xml = substr($packet, $start);
-        $end = strrpos($xml, '>');
-        $xml = $end === false ? $xml : substr($xml, 0, $end + 1);
-        // A DOCTYPE could declare entities: such packets are never copied.
-        if (stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
-            return null;
-        }
-
-        $source = new DOMDocument();
-        $previous = libxml_use_internal_errors(true);
-        try {
-            $ok = $source->loadXML($xml, LIBXML_NONET | LIBXML_NOBLANKS);
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
-        }
-        if (!$ok || $source->doctype !== null) {
+        if ($sources === []) {
             return null;
         }
 
@@ -329,21 +304,24 @@ final class CopyrightKeeper
         $rdf->appendChild($description);
 
         $names = [];
-        foreach ($source->getElementsByTagNameNS(self::RDF_NS, 'Description') as $sourceDescription) {
-            /** @var DOMElement $sourceDescription */
-            foreach ($sourceDescription->attributes as $attr) {
-                if (self::keeps($attr->namespaceURI, $attr->localName) && !isset($names['XMP:' . $attr->nodeName])) {
-                    self::declare($description, $attr->prefix, $attr->namespaceURI);
-                    $description->setAttributeNS($attr->namespaceURI, $attr->nodeName, $attr->value);
-                    $names['XMP:' . $attr->nodeName] = true;
+        // Properties of the first packet win when several packets are merged.
+        foreach ($sources as $source) {
+            foreach ($source->getElementsByTagNameNS(self::RDF_NS, 'Description') as $sourceDescription) {
+                /** @var DOMElement $sourceDescription */
+                foreach ($sourceDescription->attributes as $attr) {
+                    if (self::keeps($attr->namespaceURI, $attr->localName) && !isset($names['XMP:' . $attr->nodeName])) {
+                        self::declare($description, $attr->prefix, $attr->namespaceURI);
+                        $description->setAttributeNS($attr->namespaceURI, $attr->nodeName, $attr->value);
+                        $names['XMP:' . $attr->nodeName] = true;
+                    }
                 }
-            }
-            foreach ($sourceDescription->childNodes as $child) {
-                if ($child instanceof DOMElement && self::keeps($child->namespaceURI, $child->localName)
-                    && !isset($names['XMP:' . $child->nodeName])) {
-                    self::declare($description, $child->prefix, $child->namespaceURI);
-                    $description->appendChild($doc->importNode($child, true));
-                    $names['XMP:' . $child->nodeName] = true;
+                foreach ($sourceDescription->childNodes as $child) {
+                    if ($child instanceof DOMElement && self::keeps($child->namespaceURI, $child->localName)
+                        && !isset($names['XMP:' . $child->nodeName])) {
+                        self::declare($description, $child->prefix, $child->namespaceURI);
+                        $description->appendChild($doc->importNode($child, true));
+                        $names['XMP:' . $child->nodeName] = true;
+                    }
                 }
             }
         }
@@ -371,6 +349,39 @@ final class CopyrightKeeper
         }
 
         return [$built, array_keys($names)];
+    }
+
+    /**
+     * Parses an XMP packet, or returns null when it is not well-formed XML
+     * or could declare entities.
+     */
+    private static function parseXmp(string $packet): ?DOMDocument
+    {
+        if (strlen($packet) > self::MAX_XMP_BYTES) {
+            return null;
+        }
+        $start = strpos($packet, '<');
+        if ($start === false) {
+            return null;
+        }
+        $xml = substr($packet, $start);
+        $end = strrpos($xml, '>');
+        $xml = $end === false ? $xml : substr($xml, 0, $end + 1);
+        // A DOCTYPE could declare entities: such packets are never copied.
+        if (stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
+            return null;
+        }
+
+        $source = new DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $ok = $source->loadXML($xml, LIBXML_NONET | LIBXML_NOBLANKS);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
+
+        return $ok && $source->doctype === null ? $source : null;
     }
 
     /**

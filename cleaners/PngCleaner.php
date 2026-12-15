@@ -53,7 +53,7 @@ final class PngCleaner implements CleanerInterface
         $pos = 8;
         $out = [self::SIGNATURE];
         $removed = [];
-        $copyright = ['ownExif' => false, 'ownXmp' => false, 'exif' => [], 'exifBlock' => null, 'xmp' => null, 'xmpBlock' => null];
+        $copyright = new CopyrightCollector($options->keepOrientation);
         $orientation = null;
         $orientationBlock = null; // index in $removed of the chunk the orientation comes from
         $keptOwnExif = false;
@@ -70,16 +70,20 @@ final class PngCleaner implements CleanerInterface
             $body = substr($data, $pos + 8, $size);
             $pos += 12 + $size;
 
-            if ($options->keepCopyright && $this->collectCopyright($type, $body, $chunk, count($removed), $copyright, $options->keepOrientation)) {
-                // A copyright text chunk, or a chunk this module wrote: kept as it is.
+            if ($options->keepCopyright && $this->isCopyrightText($type, $body)) {
+                // Standard Copyright and Author text chunks are kept as they are.
                 $out[] = $chunk;
                 continue;
             }
-            if ($type === 'eXIf' && $options->keepCopyright) {
-                if ($orientation === null && !$copyright['ownExif']) {
-                    $orientation = TiffHeader::orientation($body);
-                    $orientationBlock = $orientation !== null ? count($removed) : null;
+            if ($options->keepCopyright && ($type === 'eXIf' || $this->xmpPacket($type, $body) !== null)) {
+                // Collected, merged and written back after the loop; the slot keeps
+                // the place of a chunk that turns out to be already clean.
+                if ($type === 'eXIf') {
+                    $copyright->addExif($body, $chunk, count($removed), count($out));
+                } else {
+                    $copyright->addXmp($this->xmpPacket($type, $body), $chunk, count($removed), count($out));
                 }
+                $out[] = '';
             } elseif ($type === 'eXIf' && $options->keepOrientation && !$keptOwnExif && TiffHeader::isOrientationOnly($body)) {
                 $out[] = $chunk;
                 $keptOwnExif = true;
@@ -116,26 +120,25 @@ final class PngCleaner implements CleanerInterface
         if ($pos < $len && trim(substr($data, $pos), "\x00") !== '') {
             $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'trailer', $len - $pos);
         }
+        if ($options->keepCopyright) {
+            $tiff = $copyright->exif();
+            $xmp = $copyright->xmp();
+            $chunks = array_filter([
+                $copyright->settle(CopyrightCollector::EXIF, $tiff === null ? null : self::chunk('eXIf', $tiff), $out, $removed, $copyright->fieldNames(CopyrightCollector::EXIF)),
+                $copyright->settle(CopyrightCollector::XMP, $xmp === null ? null : self::xmpChunk($xmp[0]), $out, $removed, $xmp[1] ?? []),
+            ], static fn($chunk) => $chunk !== null);
+            $removed = array_values($removed);
+            if ($removed === []) {
+                return [$data, []];
+            }
+            array_splice($out, $afterHeader, 0, $chunks);
+
+            return [implode('', $out), $removed];
+        }
         if ($removed === []) {
             return [$data, []];
         }
-        if ($options->keepCopyright) {
-            $keepOrientation = $options->keepOrientation && !$copyright['ownExif'] && $orientation !== null && $orientation !== 1;
-            $chunks = [];
-            $tiff = CopyrightKeeper::buildExif($keepOrientation ? $orientation : null, $copyright['exif']);
-            if ($tiff !== null) {
-                $chunks[] = self::chunk('eXIf', $tiff);
-                if ($keepOrientation) {
-                    CopyrightKeeper::markKept($removed, $orientationBlock, [TiffHeader::ORIENTATION_FIELD]);
-                }
-                CopyrightKeeper::markKept($removed, $copyright['exifBlock'], CopyrightKeeper::exifFieldNames(false, $copyright['exif']));
-            }
-            if ($copyright['xmp'] !== null) {
-                $chunks[] = self::xmpChunk($copyright['xmp'][0]);
-                CopyrightKeeper::markKept($removed, $copyright['xmpBlock'], $copyright['xmp'][1]);
-            }
-            array_splice($out, $afterHeader, 0, $chunks);
-        } elseif ($options->keepOrientation && !$keptOwnExif && $orientation !== null && $orientation !== 1) {
+        if ($options->keepOrientation && !$keptOwnExif && $orientation !== null && $orientation !== 1) {
             array_splice($out, $afterHeader, 0, [self::chunk('eXIf', TiffHeader::buildOrientationOnly($orientation))]);
             $removed[$orientationBlock] = $removed[$orientationBlock]->withKeptFields([TiffHeader::ORIENTATION_FIELD]);
         }
@@ -157,39 +160,20 @@ final class PngCleaner implements CleanerInterface
     }
 
     /**
-     * Notes the copyright fields of a chunk that is going to be removed.
-     * Returns true when the chunk is kept as it is: a text chunk with the
-     * Copyright or Author keyword, or an eXIf/XMP chunk this module wrote.
-     *
-     * @param int $index index the chunk will have in the list of removed blocks
+     * A text chunk with the standard Copyright or Author keyword.
      */
-    private function collectCopyright(string $type, string $body, string $chunk, int $index, array &$copyright, bool $keepOrientation): bool
+    private function isCopyrightText(string $type, string $body): bool
     {
-        if (in_array($type, ['tEXt', 'zTXt', 'iTXt'], true)
-            && in_array(explode("\x00", $body, 2)[0], self::COPYRIGHT_KEYWORDS, true)) {
-            return true;
-        }
-        if ($type === 'eXIf') {
-            if (!$copyright['ownExif'] && $copyright['exif'] === [] && CopyrightKeeper::isOwnExif($body, $keepOrientation)) {
-                return $copyright['ownExif'] = true;
-            }
-            $tags = CopyrightKeeper::exifTags($body);
-            if (!$copyright['ownExif'] && $copyright['exif'] === [] && $tags !== []) {
-                $copyright['exif'] = $tags;
-                $copyright['exifBlock'] = $index;
-            }
-        } elseif ($type === 'iTXt' && str_starts_with($body, self::XMP_KEYWORD . "\x00")) {
-            [, , $packet] = $this->describe($type, $body);
-            if (!$copyright['ownXmp'] && $copyright['xmp'] === null && ($built = CopyrightKeeper::buildXmp($packet)) !== null) {
-                if (self::xmpChunk($built[0]) === $chunk) {
-                    return $copyright['ownXmp'] = true;
-                }
-                $copyright['xmp'] = $built;
-                $copyright['xmpBlock'] = $index;
-            }
-        }
+        return in_array($type, ['tEXt', 'zTXt', 'iTXt'], true)
+            && in_array(explode("\x00", $body, 2)[0], self::COPYRIGHT_KEYWORDS, true);
+    }
 
-        return false;
+    /**
+     * The XMP packet of an iTXt chunk, or null for any other chunk.
+     */
+    private function xmpPacket(string $type, string $body): ?string
+    {
+        return $type === 'iTXt' && str_starts_with($body, self::XMP_KEYWORD . "\x00") ? $this->describe($type, $body)[2] : null;
     }
 
     /**

@@ -44,8 +44,7 @@ final class GifCleaner implements CleanerInterface
         $out = [substr($data, 0, $pos)];
         $removed = [];
         $ended = false;
-        /** @var array{0: array{0: string, 1: string[]}, 1: int, 2: int}|false|null $xmp kept XMP packet, index in $removed, position in $out */
-        $xmp = null;
+        $copyright = new CopyrightCollector(false);
 
         while ($pos < $len) {
             $introducer = $data[$pos];
@@ -86,15 +85,11 @@ final class GifCleaner implements CleanerInterface
                     continue;
                 }
                 $isXmp = $appId === 'XMP DataXMP';
-                if ($isXmp && $options->keepCopyright && $xmp === null
-                    && ($built = CopyrightKeeper::buildXmp(substr($block, 14, max(0, strlen($block) - 14 - 258)))) !== null) {
-                    if (self::xmpExtension($built[0]) === $block) {
-                        // Holds nothing but the copyright information (written by this module).
-                        $out[] = $block;
-                        $xmp = false;
-                        continue;
-                    }
-                    $xmp = [$built, count($removed), count($out)];
+                if ($isXmp && $options->keepCopyright) {
+                    // Collected, merged and written back after the loop; the slot keeps
+                    // the place of a block that turns out to be already clean.
+                    $copyright->addXmp(substr($block, 14, max(0, strlen($block) - 14 - 258)), $block, count($removed), count($out));
+                    $out[] = '';
                 }
                 $removed[] = new MetadataBlock(
                     $isXmp ? MetadataBlock::TYPE_XMP : MetadataBlock::TYPE_OTHER,
@@ -121,13 +116,17 @@ final class GifCleaner implements CleanerInterface
         if ($pos < $len && trim(substr($data, $pos), "\x00") !== '') {
             $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'trailer', $len - $pos);
         }
+        if ($options->keepCopyright && ($sources = $copyright->sources(CopyrightCollector::XMP)) !== []) {
+            $xmp = $copyright->xmp();
+            $built = $copyright->settle(CopyrightCollector::XMP, $xmp === null ? null : self::xmpExtension($xmp[0]), $out, $removed, $xmp[1] ?? []);
+            if ($built !== null) {
+                // The merged block takes the place of the first XMP block.
+                $out[$sources[0]['slot']] = $built;
+            }
+            $removed = array_values($removed);
+        }
         if ($removed === []) {
             return [$data, []];
-        }
-        if (is_array($xmp)) {
-            [[$packet, $fields], $index, $at] = $xmp;
-            array_splice($out, $at, 0, [self::xmpExtension($packet)]);
-            CopyrightKeeper::markKept($removed, $index, $fields);
         }
 
         return [implode('', $out), $removed];

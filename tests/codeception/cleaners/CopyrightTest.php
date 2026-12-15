@@ -130,8 +130,7 @@ class CopyrightTest extends CleanerTestCase
     {
         $tiff = CopyrightKeeper::buildExif(6, [CopyrightKeeper::TAG_COPYRIGHT => "(c) Jane\x00", CopyrightKeeper::TAG_ARTIST => "Jane\x00"]);
         $this->assertSame([CopyrightKeeper::TAG_ARTIST => "Jane\x00", CopyrightKeeper::TAG_COPYRIGHT => "(c) Jane\x00"], CopyrightKeeper::exifTags($tiff));
-        $this->assertTrue(CopyrightKeeper::isOwnExif($tiff, true));
-        $this->assertFalse(CopyrightKeeper::isOwnExif($tiff, false));
+        $this->assertSame(6, \humhub\modules\metadataCleaner\cleaners\TiffHeader::orientation($tiff));
 
         $xmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
             . '<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="45,1N">'
@@ -147,6 +146,185 @@ class CopyrightTest extends CleanerTestCase
         $this->assertSame($padded, CopyrightKeeper::buildXmp($padded, 4096)[0]);
         $this->assertNull(CopyrightKeeper::buildXmp($xmp, 100), 'A packet that does not fit is not built.');
         $this->assertNull(CopyrightKeeper::buildXmp('<!DOCTYPE x [<!ENTITY e "(c)">]><x:xmpmeta xmlns:x="adobe:ns:meta/"/>'));
+    }
+
+    /**
+     * Where real tools write the copyright: ffmpeg and exiftool use the
+     * iTunes items of udta/meta/ilst, Apple devices the "mdta" keys,
+     * exiftool also an XMP box; photo editors write UTF-8 IPTC, little-endian
+     * EXIF, extended XMP and PLUS/tiff XMP properties.
+     */
+    public static function realWorldFiles(): array
+    {
+        return [
+            'mp4, exiftool items and XMP' => ['meta.mp4', ['-QuickTime:Copyright=(c) 2026 Jane Doe', '-QuickTime:Artist=Jane Doe', '-XMP-dc:Rights=All rights reserved', '-XMP-dc:Title=Holiday'],
+                ['ItemList:Copyright' => '(c) 2026 Jane Doe', 'ItemList:Artist' => 'Jane Doe', 'XMP-dc:Rights' => 'All rights reserved'],
+                ['Keys:Make', 'Keys:Model', 'Keys:Title', 'UserData:LocationInformation', 'XMP-dc:Title']],
+            'mov, Apple keys' => ['meta.mov', ['-Keys:Copyright=(c) 2026 Jane Doe', '-Keys:Author=Jane Doe'],
+                ['Keys:Copyright' => '(c) 2026 Jane Doe', 'Keys:Author' => 'Jane Doe'],
+                ['Keys:Make', 'Keys:Model', 'Keys:Location', 'UserData:LocationInformation']],
+            'm4a, iTunes items' => ['meta.m4a', ['-QuickTime:Copyright=(c) 2026 Jane Doe', '-QuickTime:Artist=Jane Doe'],
+                ['ItemList:Copyright' => '(c) 2026 Jane Doe', 'ItemList:Artist' => 'Jane Doe', 'Keys:Artist' => 'Jane Doe'],
+                ['Keys:Title', 'Keys:Comment', 'Keys:Location', 'Keys:DateTimeOriginal', 'UserData:LocationInformation']],
+            'jpeg, UTF-8 IPTC, little-endian EXIF, PLUS and contact info' => ['meta-plain.jpg', [
+                '-ExifByteOrder=Little-endian', '-charset', 'iptc=UTF8', '-IPTC:CodedCharacterSet=UTF8', '-EXIF:Copyright=© José Müller',
+                '-IPTC:CopyrightNotice=© José Müller', '-XMP-plus:CopyrightOwnerName=José Müller', '-XMP-iptcCore:CreatorWorkEmail=jose@example.com',
+                '-XMP-xmpMM:DocumentID=abc', '-XMP-tiff:Copyright=© José Müller'],
+                ['IFD0:Copyright' => '© José Müller', 'IPTC:CopyrightNotice' => '© José Müller', 'IPTC:CodedCharacterSet' => 'UTF8',
+                    'XMP-plus:CopyrightOwnerName' => 'José Müller', 'XMP-tiff:Copyright' => '© José Müller'],
+                ['XMP-iptcCore:CreatorWorkEmail', 'XMP-xmpMM:DocumentID', 'IPTC:City', 'GPS:GPSLatitude']],
+        ];
+    }
+
+    /**
+     * @dataProvider realWorldFiles
+     */
+    public function testRealWorldCopyrightLocations(string $fixture, array $write, array $expected, array $gone): void
+    {
+        $path = $this->prepare($fixture, $write);
+        $before = $this->exiftoolTags($path);
+        foreach ([...array_keys($expected), ...$gone] as $key) {
+            // Make sure the file holds what the test checks.
+            $this->assertArrayHasKey($key, $before, "$key missing before cleaning");
+        }
+
+        $result = (new MetadataCleanerService(new CleanOptions(keepCopyright: true)))->cleanPath($path);
+        $this->assertTrue($result->changed);
+
+        $tags = $this->exiftoolTags($path);
+        foreach ($expected as $key => $value) {
+            $this->assertSame($value, $tags[$key] ?? null, "$key must be kept");
+        }
+        foreach ($gone as $key) {
+            $this->assertArrayNotHasKey($key, $tags, "$key must be removed");
+        }
+        $this->assertFalse((new MetadataCleanerService(new CleanOptions(keepCopyright: true)))->cleanPath($path)->changed);
+        if (in_array(pathinfo($path, PATHINFO_EXTENSION), ['mp4', 'mov', 'm4a'], true)) {
+            $this->requireTool('ffmpeg -version', 'ffmpeg');
+            exec('ffmpeg -v error -i ' . escapeshellarg($path) . ' -f null - 2>&1', $out, $code);
+            $this->assertSame(0, $code, implode("\n", $out));
+            $this->assertSame([], $out, 'The cleaned file must still decode without errors.');
+        }
+    }
+
+    public function testExtendedXmpAndPngTextChunks(): void
+    {
+        $jpeg = $this->prepare('plain.jpg', ['-EXIF:Copyright=(c)', '-XMP-dc:Rights=R', '-XMP-dc:Description=' . str_repeat('x', 100000)]);
+        $this->assertArrayHasKey('XMP-xmpNote:HasExtendedXMP', $this->exiftoolTags($jpeg));
+        (new MetadataCleanerService(new CleanOptions(keepCopyright: true)))->cleanPath($jpeg);
+        $tags = $this->exiftoolTags($jpeg);
+        $this->assertSame('(c)', $tags['IFD0:Copyright'] ?? null, 'A value of 4 bytes is stored inline.');
+        $this->assertSame('R', $tags['XMP-dc:Rights'] ?? null);
+        $this->assertArrayNotHasKey('XMP-dc:Description', $tags);
+        $this->assertArrayNotHasKey('XMP-xmpNote:HasExtendedXMP', $tags);
+
+        $png = $this->prepare('plain.png', ['-PNG:Copyright-it=Diritti riservati', '-PNG:Author=Jane', '-PNG:Title=Holiday']);
+        (new MetadataCleanerService(new CleanOptions(keepCopyright: true)))->cleanPath($png);
+        $tags = $this->exiftoolTags($png);
+        $this->assertSame('Diritti riservati', $tags['PNG:Copyright-it'] ?? null);
+        $this->assertSame('Jane', $tags['PNG:Author'] ?? null);
+        $this->assertArrayNotHasKey('PNG:Title', $tags);
+    }
+
+    public function testHostileValuesAreDroppedNotKept(): void
+    {
+        // A copyright value larger than the limit, and an XMP packet with entities.
+        $huge = str_repeat('A', 70000);
+        $tiff = "MM\x00\x2A" . pack('N', 8) . pack('n', 1) . pack('nnNN', CopyrightKeeper::TAG_COPYRIGHT, 2, strlen($huge) + 1, 26) . pack('N', 0) . $huge . "\x00";
+        $this->assertSame([], CopyrightKeeper::exifTags($tiff));
+        $this->assertSame([], CopyrightKeeper::exifTags("MM\x00\x2A" . pack('N', 8) . pack('n', 1) . pack('nnNN', CopyrightKeeper::TAG_COPYRIGHT, 2, 50, 9999) . pack('N', 0)), 'Offset outside the block.');
+        $bomb = '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]>'
+            . '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:rights>&b;</dc:rights></rdf:Description></rdf:RDF></x:xmpmeta>';
+        $this->assertNull(CopyrightKeeper::buildXmp($bomb));
+        $this->assertNull(CopyrightKeeper::buildXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"><broken'));
+        $this->assertNull(CopyrightKeeper::buildXmp('not xml at all'));
+        // Truncated IPTC: nothing kept, no error.
+        $this->assertSame([], CopyrightKeeper::iptcDatasets("\x1C\x02\x74\x00\xFFshort")['datasets']);
+    }
+
+    /**
+     * A file cleaned once, to which an editor then adds a second EXIF and
+     * XMP block instead of changing the first: the copyright of both is
+     * merged into one block of each type.
+     */
+    public function testSecondBlockAddedAfterCleaningIsMerged(): void
+    {
+        $this->requireExiftool();
+        $service = new MetadataCleanerService(new CleanOptions(keepCopyright: true));
+        $path = $this->prepare('meta-plain.jpg', ['-EXIF:Artist=Jane Doe']);
+        $service->cleanPath($path);
+
+        // Copy the APP1 segments of another file, written by exiftool, after the first ones.
+        $other = $this->prepare('plain.jpg', ['-EXIF:Copyright=(c) Later', '-EXIF:Make=X', '-XMP-dc:Rights=Later rights', '-XMP-xmp:CreatorTool=Editor']);
+        $data = file_get_contents($path);
+        $insert = '';
+        foreach ($this->segments(file_get_contents($other)) as $segment) {
+            if ($segment[1] === "\xE1") {
+                $insert .= $segment;
+            }
+        }
+        $firstScanTable = strpos($data, "\xFF\xDB");
+        file_put_contents($path, substr($data, 0, $firstScanTable) . $insert . substr($data, $firstScanTable));
+
+        $this->assertTrue($service->cleanPath($path)->changed);
+        $tags = $this->exiftoolTags($path);
+        $this->assertSame('Jane Doe', $tags['IFD0:Artist'] ?? null);
+        $this->assertSame('(c) Later', $tags['IFD0:Copyright'] ?? null);
+        $this->assertSame('Mario Rossi', $tags['XMP-dc:Creator'] ?? null);
+        $this->assertSame('Later rights', $tags['XMP-dc:Rights'] ?? null);
+        $this->assertArrayNotHasKey('IFD0:Make', $tags);
+        $this->assertArrayNotHasKey('XMP-xmp:CreatorTool', $tags);
+
+        $app1 = array_filter($this->segments(file_get_contents($path)), static fn($s) => $s[1] === "\xE1");
+        $this->assertCount(1, array_filter($app1, static fn($s) => substr($s, 4, 6) === "Exif\x00\x00"), 'One EXIF block.');
+        $this->assertCount(1, array_filter($app1, static fn($s) => str_starts_with(substr($s, 4), 'http://ns.adobe.com/xap/1.0/')), 'One XMP block.');
+        $this->assertFalse($service->cleanPath($path)->changed);
+    }
+
+    public function testSeveralBlocksAreMergedInPngAndWebp(): void
+    {
+        $this->requireExiftool();
+        $service = new MetadataCleanerService(new CleanOptions(keepCopyright: true));
+        foreach (['meta.png' => 'eXIf', 'meta.webp' => 'EXIF'] as $fixture => $exifChunk) {
+            $path = $this->prepare($fixture, ['-EXIF:Artist=Jane Doe', '-XMP-dc:Rights=First']);
+            $service->cleanPath($path);
+            $data = file_get_contents($path);
+            // Add a second EXIF chunk written by hand, with another copyright.
+            $tiff = \humhub\modules\metadataCleaner\cleaners\CopyrightKeeper::buildExif(null, [CopyrightKeeper::TAG_COPYRIGHT => "(c) Second\x00"]);
+            if ($exifChunk === 'eXIf') {
+                $chunk = \humhub\modules\metadataCleaner\cleaners\PngCleaner::chunk('eXIf', $tiff);
+                $data = substr($data, 0, 33) . $chunk . substr($data, 33);
+            } else {
+                $chunk = 'EXIF' . pack('V', strlen($tiff)) . $tiff . (strlen($tiff) % 2 ? "\x00" : '');
+                $data .= $chunk;
+                $data = substr_replace($data, pack('V', strlen($data) - 8), 4, 4);
+            }
+            file_put_contents($path, $data);
+
+            $this->assertTrue($service->cleanPath($path)->changed, $fixture);
+            $tags = $this->exiftoolTags($path);
+            $this->assertSame('Jane Doe', $tags['IFD0:Artist'] ?? null, $fixture);
+            $this->assertSame('(c) Second', $tags['IFD0:Copyright'] ?? null, $fixture);
+            $this->assertSame('First', $tags['XMP-dc:Rights'] ?? null, $fixture);
+            $this->assertSame(1, substr_count(file_get_contents($path), $exifChunk), $fixture . ': one EXIF chunk');
+            $this->assertFalse($service->cleanPath($path)->changed, $fixture);
+        }
+    }
+
+    /**
+     * @return string[] the marker segments of a JPEG file before the image data
+     */
+    private function segments(string $data): array
+    {
+        $segments = [];
+        $pos = 2;
+        while ($data[$pos] === "\xFF" && $data[$pos + 1] !== "\xDA") {
+            $length = unpack('n', $data, $pos + 2)[1];
+            $segments[] = substr($data, $pos, 2 + $length);
+            $pos += 2 + $length;
+        }
+
+        return $segments;
     }
 
     private function prepare(string $fixture, array $write): string

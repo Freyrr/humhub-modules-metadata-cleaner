@@ -22,6 +22,7 @@ final class JpegCleaner implements CleanerInterface
     private const XMP_EXT_ID = "http://ns.adobe.com/xmp/extension/\x00";
     private const ICC_ID = "ICC_PROFILE\x00";
     private const PHOTOSHOP_ID = "Photoshop 3.0\x00";
+    private const MAX_SEGMENT_PAYLOAD = 65533;
 
     public function clean(string $path, CleanOptions $options): CleanResult
     {
@@ -48,7 +49,7 @@ final class JpegCleaner implements CleanerInterface
 
         $out = ["\xFF\xD8"];
         $removed = [];
-        $copyright = self::emptyCopyright();
+        $copyright = new CopyrightCollector($options->keepOrientation);
         $orientation = null;
         $orientationBlock = null; // index in $removed of the block the orientation comes from
         $keptOwnExif = false;
@@ -118,17 +119,11 @@ final class JpegCleaner implements CleanerInterface
                 continue;
             }
 
-            if ($options->keepCopyright && $this->collectCopyright($decision, $payload, count($removed), $copyright, $options->keepOrientation)) {
-                // Already holds nothing but kept fields (written by this module): keep it as is.
-                $out[] = $segment;
-                continue;
-            }
-            if ($decision === MetadataBlock::TYPE_EXIF && $options->keepCopyright) {
-                $tiff = substr($payload, strlen(self::EXIF_ID));
-                if ($orientation === null && !$copyright['ownExif']) {
-                    $orientation = TiffHeader::orientation($tiff);
-                    $orientationBlock = $orientation !== null ? count($removed) : null;
-                }
+            if ($options->keepCopyright) {
+                // Collected, merged and written back after the loop; the slot keeps
+                // the place of a block that turns out to be already clean.
+                $this->collectCopyright($decision, $payload, $segment, count($removed), count($out), $copyright);
+                $out[] = '';
             } elseif ($decision === MetadataBlock::TYPE_EXIF) {
                 $tiff = substr($payload, strlen(self::EXIF_ID));
                 if ($options->keepOrientation && !$keptOwnExif && TiffHeader::isOrientationOnly($tiff)) {
@@ -162,9 +157,9 @@ final class JpegCleaner implements CleanerInterface
         }
 
         if ($options->keepCopyright) {
-            $keepOrientation = $options->keepOrientation && !$copyright['ownExif'] && $orientation !== null && $orientation !== 1;
-            $blocks = $this->buildCopyrightSegments($keepOrientation ? $orientation : null, $orientationBlock, $copyright, $removed);
+            $blocks = $this->buildCopyrightSegments($copyright, $out, $removed);
             array_splice($out, $insertAt, 0, $blocks);
+            $removed = array_values($removed);
         } elseif ($options->keepOrientation && !$keptOwnExif && $orientation !== null && $orientation !== 1) {
             $tiff = TiffHeader::buildOrientationOnly($orientation);
             $block = "\xFF\xE1" . pack('n', 2 + strlen(self::EXIF_ID) + strlen($tiff)) . self::EXIF_ID . $tiff;
@@ -181,95 +176,69 @@ final class JpegCleaner implements CleanerInterface
     }
 
     /**
-     * @return array{ownExif: bool, ownXmp: bool, ownIptc: bool, exif: array<int, string>, exifBlock: ?int,
-     *     xmp: ?array{0: string, 1: string[]}, xmpBlock: ?int, iptc: ?array, iptcBlock: ?int}
-     */
-    private static function emptyCopyright(): array
-    {
-        return [
-            'ownExif' => false, 'ownXmp' => false, 'ownIptc' => false,
-            'exif' => [], 'exifBlock' => null, 'xmp' => null, 'xmpBlock' => null, 'iptc' => null, 'iptcBlock' => null,
-        ];
-    }
-
-    /**
-     * Notes the copyright fields of a metadata segment that is going to be
-     * removed. Returns true when the segment holds nothing else (a segment
-     * this module wrote): it is then kept as it is.
+     * Registers an EXIF, XMP or IPTC segment that is going to be removed,
+     * so that its copyright fields are merged into the new segments.
      *
      * @param int $index index the segment will have in the list of removed blocks
+     * @param int $slot index of the segment in the output
      */
-    private function collectCopyright(string $type, string $payload, int $index, array &$copyright, bool $keepOrientation): bool
+    private function collectCopyright(string $type, string $payload, string $segment, int $index, int $slot, CopyrightCollector $copyright): void
     {
         if ($type === MetadataBlock::TYPE_EXIF) {
-            $tiff = substr($payload, strlen(self::EXIF_ID));
-            $tags = CopyrightKeeper::exifTags($tiff);
-            if (!$copyright['ownExif'] && $copyright['exif'] === [] && CopyrightKeeper::isOwnExif($tiff, $keepOrientation)) {
-                return $copyright['ownExif'] = true;
-            }
-            if ($copyright['exif'] === [] && !$copyright['ownExif'] && $tags !== []) {
-                $copyright['exif'] = $tags;
-                $copyright['exifBlock'] = $index;
-            }
+            $copyright->addExif(substr($payload, strlen(self::EXIF_ID)), $segment, $index, $slot);
         } elseif ($type === MetadataBlock::TYPE_XMP && str_starts_with($payload, self::XMP_ID)) {
-            $packet = substr($payload, strlen(self::XMP_ID));
-            if ($copyright['xmp'] === null && !$copyright['ownXmp'] && ($built = CopyrightKeeper::buildXmp($packet)) !== null) {
-                if ($built[0] === $packet) {
-                    return $copyright['ownXmp'] = true;
-                }
-                $copyright['xmp'] = $built;
-                $copyright['xmpBlock'] = $index;
-            }
+            $copyright->addXmp(substr($payload, strlen(self::XMP_ID)), $segment, $index, $slot);
         } elseif ($type === MetadataBlock::TYPE_IPTC) {
-            $found = CopyrightKeeper::iptcDatasets($payload);
-            if ($copyright['iptc'] === null && !$copyright['ownIptc'] && $found['datasets'] !== []) {
-                if (CopyrightKeeper::buildIptcResource($found) === $payload) {
-                    return $copyright['ownIptc'] = true;
-                }
-                $copyright['iptc'] = $found;
-                $copyright['iptcBlock'] = $index;
-            }
+            $copyright->addIptc($payload, $segment, $index, $slot);
         }
-
-        return false;
     }
 
     /**
-     * New APP1/APP13 segments holding the kept fields; marks those fields as
-     * kept in the removed blocks they come from.
+     * One new APP1 EXIF, APP1 XMP and APP13 IPTC segment holding the merged
+     * copyright fields (and the orientation). A file whose only segment of a
+     * type already is that segment keeps it in place.
      *
+     * @param string[] $out
      * @param MetadataBlock[] $removed
-     * @return string[]
+     * @return string[] segments to insert
      */
-    private function buildCopyrightSegments(?int $orientation, ?int $orientationBlock, array $copyright, array &$removed): array
+    private function buildCopyrightSegments(CopyrightCollector $copyright, array &$out, array &$removed): array
     {
         $segments = [];
-        $tiff = CopyrightKeeper::buildExif($orientation, $copyright['exif']);
-        if ($tiff !== null) {
-            $segments[] = self::segment(0xE1, self::EXIF_ID . $tiff);
-            if ($orientation !== null) {
-                CopyrightKeeper::markKept($removed, $orientationBlock, [TiffHeader::ORIENTATION_FIELD]);
-            }
-            CopyrightKeeper::markKept($removed, $copyright['exifBlock'], CopyrightKeeper::exifFieldNames(false, $copyright['exif']));
+        $tiff = $copyright->exif();
+        $segments[] = $copyright->settle(
+            CopyrightCollector::EXIF,
+            $tiff === null ? null : self::segment(0xE1, self::EXIF_ID . $tiff),
+            $out,
+            $removed,
+            $copyright->fieldNames(CopyrightCollector::EXIF),
+        );
+        $xmp = $copyright->xmp();
+        // A merged packet can in rare cases be larger than a JPEG segment allows: it is then dropped.
+        if ($xmp !== null && strlen(self::XMP_ID . $xmp[0]) > self::MAX_SEGMENT_PAYLOAD) {
+            $xmp = null;
         }
-        if ($copyright['xmp'] !== null) {
-            $segments[] = self::segment(0xE1, self::XMP_ID . $copyright['xmp'][0]);
-            CopyrightKeeper::markKept($removed, $copyright['xmpBlock'], $copyright['xmp'][1]);
-        }
-        if ($copyright['iptc'] !== null) {
-            $segments[] = self::segment(0xED, CopyrightKeeper::buildIptcResource($copyright['iptc']));
-            CopyrightKeeper::markKept($removed, $copyright['iptcBlock'], CopyrightKeeper::iptcFieldNames($copyright['iptc']));
-        }
+        $segments[] = $copyright->settle(
+            CopyrightCollector::XMP,
+            $xmp === null ? null : self::segment(0xE1, self::XMP_ID . $xmp[0]),
+            $out,
+            $removed,
+            $xmp[1] ?? [],
+        );
+        $iptc = CopyrightKeeper::buildIptcResource($copyright->iptc());
+        $segments[] = $copyright->settle(
+            CopyrightCollector::IPTC,
+            $iptc === null || strlen($iptc) > self::MAX_SEGMENT_PAYLOAD ? null : self::segment(0xED, $iptc),
+            $out,
+            $removed,
+            $copyright->fieldNames(CopyrightCollector::IPTC),
+        );
 
-        return $segments;
+        return array_values(array_filter($segments, static fn($segment) => $segment !== null));
     }
 
     private static function segment(int $marker, string $payload): string
     {
-        if (strlen($payload) > 65533) {
-            throw new CleanerException('Copyright information too large for a JPEG segment.');
-        }
-
         return "\xFF" . chr($marker) . pack('n', 2 + strlen($payload)) . $payload;
     }
 

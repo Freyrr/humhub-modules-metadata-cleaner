@@ -46,7 +46,7 @@ final class WebpCleaner implements CleanerInterface
         $pos = 12;
         $chunks = [];
         $removed = [];
-        $copyright = ['ownExif' => false, 'ownXmp' => false, 'exif' => [], 'exifBlock' => null, 'xmp' => null, 'xmpBlock' => null];
+        $copyright = new CopyrightCollector(false);
         $hasImage = false;
         while ($pos + 8 <= $riffEnd) {
             $fourcc = substr($data, $pos, 4);
@@ -59,10 +59,17 @@ final class WebpCleaner implements CleanerInterface
             $body = substr($data, $pos + 8, $size);
             $pos += 8 + $padded;
 
-            if ($options->keepCopyright && $this->collectCopyright($fourcc, $body, count($removed), $copyright, $options->keepOrientation)) {
-                // Holds nothing but the copyright information (written by this module): kept as it is.
-                $chunks[] = [$fourcc, $chunk];
-                continue;
+            if ($options->keepCopyright && ($fourcc === 'EXIF' || $fourcc === 'XMP ')) {
+                // Collected, merged and written back after the loop; the slot keeps
+                // the place of a chunk that turns out to be already clean.
+                if ($fourcc === 'EXIF') {
+                    // Some writers start the chunk with the JPEG "Exif" identifier.
+                    $tiff = str_starts_with($body, "Exif\x00\x00") ? substr($body, 6) : $body;
+                    $copyright->addExif($tiff, $chunk, count($removed), count($chunks));
+                } else {
+                    $copyright->addXmp($body, $chunk, count($removed), count($chunks));
+                }
+                $chunks[] = ['', ''];
             }
             if (in_array($fourcc, self::KEEP, true)) {
                 $chunks[] = [$fourcc, $chunk];
@@ -88,16 +95,17 @@ final class WebpCleaner implements CleanerInterface
             $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'trailer', $len - $riffEnd);
         }
 
+        $flags = 0;
+        if ($options->keepCopyright) {
+            $chunks = $this->addCopyrightChunks($chunks, $copyright, $removed);
+            $removed = array_values($removed);
+            $fourccs = array_column($chunks, 0);
+            $flags = (in_array('EXIF', $fourccs, true) ? self::FLAG_EXIF : 0) | (in_array('XMP ', $fourccs, true) ? self::FLAG_XMP : 0);
+        }
         if ($removed === []) {
             return [$data, []];
         }
 
-        $flags = 0;
-        if ($options->keepCopyright) {
-            $chunks = $this->addCopyrightChunks($chunks, $copyright, $removed);
-            $fourccs = array_column($chunks, 0);
-            $flags = (in_array('EXIF', $fourccs, true) ? self::FLAG_EXIF : 0) | (in_array('XMP ', $fourccs, true) ? self::FLAG_XMP : 0);
-        }
         $body = '';
         foreach ($chunks as [$fourcc, $chunk]) {
             if ($fourcc === 'VP8X' && strlen($chunk) >= 9) {
@@ -110,62 +118,46 @@ final class WebpCleaner implements CleanerInterface
     }
 
     /**
-     * Notes the copyright fields of an EXIF or XMP chunk that is going to be
-     * removed. Returns true when the chunk holds nothing else (a chunk this
-     * module wrote): it is then kept as it is.
-     */
-    private function collectCopyright(string $fourcc, string $body, int $index, array &$copyright, bool $keepOrientation): bool
-    {
-        if ($fourcc === 'EXIF') {
-            // Some writers start the chunk with the JPEG "Exif" identifier.
-            $tiff = str_starts_with($body, "Exif\x00\x00") ? substr($body, 6) : $body;
-            if (!$copyright['ownExif'] && $copyright['exif'] === [] && $tiff === $body
-                && CopyrightKeeper::isOwnExif($tiff, false)) {
-                return $copyright['ownExif'] = true;
-            }
-            $tags = CopyrightKeeper::exifTags($tiff);
-            if (!$copyright['ownExif'] && $copyright['exif'] === [] && $tags !== []) {
-                $copyright['exif'] = $tags;
-                $copyright['exifBlock'] = $index;
-            }
-        } elseif ($fourcc === 'XMP ') {
-            if (!$copyright['ownXmp'] && $copyright['xmp'] === null && ($built = CopyrightKeeper::buildXmp($body)) !== null) {
-                if ($built[0] === $body) {
-                    return $copyright['ownXmp'] = true;
-                }
-                $copyright['xmp'] = $built;
-                $copyright['xmpBlock'] = $index;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Appends the new EXIF and XMP chunks, as the WebP specification wants
-     * them at the end. Only extended files (with a VP8X header) can hold them.
-     * The Orientation tag is not written: WebP viewers ignore it.
+     * Puts back the EXIF and XMP chunks that already hold only the merged
+     * copyright information, or appends new ones, as the WebP specification
+     * wants them at the end. Only extended files (with a VP8X header) can
+     * hold them. The Orientation tag is not written: WebP viewers ignore it.
      *
-     * @param list<array{0: string, 1: string}> $chunks
+     * @param list<array{0: string, 1: string}> $chunks with empty slots for the collected chunks
      * @param MetadataBlock[] $removed
      * @return list<array{0: string, 1: string}>
      */
-    private function addCopyrightChunks(array $chunks, array $copyright, array &$removed): array
+    private function addCopyrightChunks(array $chunks, CopyrightCollector $copyright, array &$removed): array
     {
-        if (($chunks[0][0] ?? null) !== 'VP8X') {
-            return $chunks;
+        $extended = ($chunks[0][0] ?? null) === 'VP8X';
+        $tiff = $copyright->exif(false);
+        $xmp = $copyright->xmp();
+        $built = [
+            CopyrightCollector::EXIF => $extended && $tiff !== null ? self::chunk('EXIF', $tiff) : null,
+            CopyrightCollector::XMP => $extended && $xmp !== null ? self::chunk('XMP ', $xmp[0]) : null,
+        ];
+        $fields = [
+            CopyrightCollector::EXIF => $copyright->fieldNames(CopyrightCollector::EXIF, false),
+            CopyrightCollector::XMP => $xmp[1] ?? [],
+        ];
+        $append = [];
+        foreach ($built as $type => $chunk) {
+            $same = $copyright->unchangedSource($type, $chunk);
+            if ($same !== null) {
+                $chunks[$same['slot']] = [$type === CopyrightCollector::EXIF ? 'EXIF' : 'XMP ', $same['raw']];
+                unset($removed[$same['index']]);
+                continue;
+            }
+            if ($chunk !== null) {
+                foreach ($copyright->sources($type) as $source) {
+                    CopyrightKeeper::markKept($removed, $source['index'], $fields[$type]);
+                }
+                $append[] = [substr($chunk, 0, 4), $chunk];
+            }
         }
-        $tiff = CopyrightKeeper::buildExif(null, $copyright['exif']);
-        if ($tiff !== null) {
-            $chunks[] = ['EXIF', self::chunk('EXIF', $tiff)];
-            CopyrightKeeper::markKept($removed, $copyright['exifBlock'], CopyrightKeeper::exifFieldNames(false, $copyright['exif']));
-        }
-        if ($copyright['xmp'] !== null) {
-            $chunks[] = ['XMP ', self::chunk('XMP ', $copyright['xmp'][0])];
-            CopyrightKeeper::markKept($removed, $copyright['xmpBlock'], $copyright['xmp'][1]);
-        }
+        $chunks = array_values(array_filter($chunks, static fn($chunk) => $chunk[0] !== ''));
 
-        return $chunks;
+        return [...$chunks, ...$append];
     }
 
     private static function chunk(string $fourcc, string $body): string

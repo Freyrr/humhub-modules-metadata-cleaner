@@ -3,7 +3,7 @@ Changelog
 
 1.0.8 (December 15, 2026)
 -------------------------
-- Enh: New setting *Keep the copyright information (DMCA compliance)*, on by default: the author, copyright notice, credit and usage terms (EXIF `Artist`/`Copyright`, IPTC `By-line`/`Credit`/`CopyrightNotice`, XMP `dc:creator`/`dc:rights`/`xmpRights`/`photoshop:Credit`, MP4/MOV copyright and author atoms) of JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV files are kept, as 17 U.S.C. §1202 requires; everything else is still removed. Unticked, the module works as before.
+- Enh: New setting *Keep the copyright information (DMCA compliance)*, on by default, as asked in the Marketplace review: the author, copyright notice, credit and usage terms of JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV/M4A files are kept, as 17 U.S.C. §1202 forbids removing them; GPS, device, dates, editing history and every other field are still removed. Kept: EXIF `Artist`/`Copyright`, IPTC `By-line`/`Credit`/`CopyrightNotice`, XMP `dc:creator`/`dc:rights`/`xmpRights`/`photoshop:Credit`/`tiff:Artist`/`tiff:Copyright`/PLUS owner, creator and licensor, and the QuickTime copyright, author and artist atoms, items and keys. The fields are written in one new minimal block of each type; several blocks of a type are merged into one. The setting's note says that the author name can be personal data. Unticked, files are cleaned exactly as in 1.0.7. See *Copyright information (DMCA)* in MANUAL.md.
 
 1.0.7 (December 13, 2026)
 -------------------------

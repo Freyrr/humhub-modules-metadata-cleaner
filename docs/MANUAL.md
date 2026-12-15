@@ -22,7 +22,7 @@ When such a file is shared in a social network, every member who can download it
 | Keep log entries for (days) | 30 | Older entries are deleted by the daily cron job. |
 | Keep statistics for (months) | 3 | Monthly statistics buckets older than this are deleted by the daily cron job. The two retention settings are grouped under *Data retention rules* in the form. |
 | Keep the photo orientation tag | yes | Keeps only the EXIF Orientation tag, so phone photos are not shown rotated. |
-| Keep the copyright information (DMCA compliance) | yes | Keeps the author, copyright notice, credit and usage terms of photos and videos (see [Copyright information](#copyright-information-dmca)) and removes everything else. Untick it to remove them too, as in version 1.0.7 and earlier. |
+| Keep the copyright information (DMCA compliance) | yes | Keeps the author, copyright notice, credit and usage terms of photos and videos, as the DMCA (17 U.S.C. §1202) requires, and removes everything else (see [Copyright information](#copyright-information-dmca)). The author name can be personal data: untick it to remove these fields too, as in version 1.0.7 and earlier. |
 | When a file cannot be cleaned | Accept the file unchanged | Or *Reject the file*: the upload fails with a message to the user. Only files the module recognises but cannot clean (damaged, unsupported structure, too large) are rejected; an error of the module or the server never rejects a file, which is then stored as uploaded: the user gets a warning that the metadata could not be removed, and the error is written to the HumHub log (*Administration > Information > Logging*). Applies to new uploads only: when the content of an existing file is replaced (a new version, a save from an online editor, the REST API...) or cleaned by the *Existing files* job, the file is never rejected or deleted; its content is kept unchanged and the error is logged. |
 
 ## What is removed
@@ -51,27 +51,42 @@ When such a file is shared in a social network, every member who can download it
 | OpenDocument (ODT, ODS, ODP...) | meta.xml (creator, dates, editing time, generator, user-defined fields) | every other part of the document, copied byte for byte |
 | SVG | metadata, comments, editor data (Inkscape, Sodipodi, Illustrator, Sketch...), scripts, event attributes, javascript: links, foreignObject, embedded frames | the drawing |
 
+With *Keep the copyright information (DMCA compliance)* on (the default), the author, copyright notice, credit and usage terms are kept in JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV/M4A files: see [Copyright information (DMCA)](#copyright-information-dmca).
+
 Files of any other type are not changed. See [What the module does not cover](#what-the-module-does-not-cover).
 
 > **Note — very large files:** the cleaners of JPEG, PNG, WebP, GIF, TIFF/RAW, WAV, AVI, AIFF, PDF and SVG work on a copy of the file in memory, so these types cannot be cleaned above a size limit of **64 MB or the "Maximum upload file size" configured in HumHub file settings, whichever is smaller**. Larger files are then passed on unchanged (or rejected, depending on the *When a file cannot be cleaned* setting) and the error is logged. Streaming formats (MP4/MOV, WebM/MKV, ASF/WMV, MP3, M4A, FLAC, Ogg, HEIC/HEIF) have no size limit; Office and OpenDocument files are also rebuilt without loading them in memory, up to 512 MB.
 
 ## Copyright information (DMCA)
 
-The US copyright law forbids removing or altering *copyright management information* (17 U.S.C. §1202, part of the DMCA): the name of the author and of the copyright owner, the copyright notice and the terms of use attached to a work. With *Keep the copyright information* on (the default), the module keeps these fields and still removes everything else: GPS position, device, serial numbers, dates, editing history, thumbnails...
+The US copyright law forbids removing or altering *copyright management information* (17 U.S.C. §1202, part of the DMCA): the name of the author and of the copyright owner, the copyright notice and the terms of use attached to a work. With *Keep the copyright information (DMCA compliance)* on (the default), the module keeps these fields and still removes everything else: GPS position, device, serial numbers, dates, editing history, contact details, thumbnails...
 
-| Type | Kept fields |
+**Kept fields**
+
+- **EXIF:** `Artist`, `Copyright` (and `Orientation` when *Keep the photo orientation tag* is on).
+- **IPTC:** `By-line`, `Credit`, `CopyrightNotice` (and the character set of the record, so that accented names stay readable).
+- **XMP:** `dc:creator`, `dc:rights` (in every language), every `xmpRights` property (`Marked`, `WebStatement`, `UsageTerms`, `Owner`, `Certificate`), `photoshop:Credit`, `tiff:Artist`, `tiff:Copyright` and the PLUS `CopyrightOwner`, `ImageCreator` and `Licensor` properties. The creator's contact details (`Iptc4xmpCore:CreatorContactInfo`: e-mail, address, phone) are removed.
+- **QuickTime/MP4:** the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes, the copyright and artist items of the iTunes-style `ilst` lists (`cprt`, `©ART`), and the `copyright`, `author` and `artist` metadata keys written by Apple devices and ffmpeg (`com.apple.quicktime.copyright`...).
+
+| Type | Where the kept fields are written |
 |---|---|
-| JPEG | EXIF `Artist` and `Copyright`; IPTC `By-line`, `Credit` and `CopyrightNotice`; XMP `dc:creator`, `dc:rights`, every `xmpRights` property (`Marked`, `WebStatement`, `UsageTerms`, `Owner`, `Certificate`) and `photoshop:Credit` |
-| PNG | the same EXIF and XMP fields, and the standard `Copyright` and `Author` text chunks |
-| WebP | the same EXIF and XMP fields (extended WebP files only: simple files without a VP8X header cannot hold metadata) |
-| GIF | the same XMP fields |
-| TIFF, RAW (DNG, CR2, NEF...) | the `Artist` and `Copyright` tags, and the same IPTC and XMP fields |
-| HEIC/HEIF/AVIF | the same EXIF and XMP fields, rewritten in place in their item (an item stored in several pieces is removed as before) |
-| MP4/MOV/3GP, M4A | the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes |
+| JPEG | one new EXIF, one new XMP and one new IPTC segment |
+| PNG | one new `eXIf` and one new XMP `iTXt` chunk; the standard `Copyright` and `Author` text chunks are kept as they are |
+| WebP | one new EXIF and one new XMP chunk (extended WebP files only: simple files without a VP8X header cannot hold metadata) |
+| GIF | one new XMP application extension |
+| TIFF, RAW (DNG, CR2, NEF...) | the `Artist` and `Copyright` tags stay; the XMP and IPTC tags are replaced by new values holding only the kept fields |
+| HEIC/HEIF/AVIF | the EXIF and XMP items are rewritten in place, padded to the same size (an item stored in several pieces, or one whose new content would not fit, is removed as before) |
+| MP4/MOV/3GP, M4A | the `udta`, `meta` and XMP boxes are rewritten in place with only the kept items; the rest of their space becomes a zero-filled `free` box, so no offset changes |
 
-The kept fields are written in new, minimal metadata blocks: the original blocks, with all their other fields, are removed. The log does not list the kept fields among the removed ones. The other formats (WebM/MKV, audio, JPEG 2000, JPEG XL, WMV, PDF, Office, OpenDocument, SVG) are cleaned in full, as before.
+How it works:
 
-The author name can be personal data. Untick the setting if your platform prefers to remove it as well; the module then behaves exactly as in version 1.0.7 and earlier.
+- The original metadata blocks, with all their other fields, are removed, and the kept fields are written in new, minimal blocks. When a file holds several blocks of the same type (for example a block written by this module and one added later by an editor), their copyright fields are merged into **one** block of each type: the first value found for a field wins.
+- A file that already holds only the kept fields (for example a file cleaned before) is not changed again.
+- The log does not list the kept fields among the removed ones.
+- Copyright fields that cannot be read safely (an XMP packet that is not well-formed XML or declares entities, a value larger than 64 KB, a value that points outside its block) are not copied: their block is removed as before. A technical error of the module never damages or rejects a file: the original is restored and stored as uploaded, and the error is logged (see *When a file cannot be cleaned*).
+- The other formats (WebM/MKV, MP3, FLAC, Ogg, WAV, AIFF, JPEG 2000, JPEG XL, WMV/WMA, PDF, Office, OpenDocument, SVG) are cleaned in full, as before.
+
+The author name can be personal data. Untick the setting if your platform prefers to remove it as well: the module then cleans files exactly as version 1.0.7 did. The setting applies to files cleaned after it is changed (new uploads and the *Existing files* job); files cleaned before are not changed.
 
 ## What the module does not cover
 
@@ -112,6 +127,8 @@ Removing data that is not needed is a basic principle of privacy laws around the
 - **Japan — APPI**, **Australia — Privacy Act 1988** (Australian Privacy Principles 3 and 11), **China — PIPL** (minimum necessary, Art. 6; location tracking is sensitive personal information, Art. 28), **India — DPDP Act 2023**, **South Africa — POPIA**, and other laws based on the same principles.
 
 > **Not legal advice.** This list is for information only. The module removes metadata from uploaded files; it does not by itself make a platform compliant with any law. Compliance depends on how the whole platform is run. Ask a qualified lawyer or your data protection officer about your obligations.
+
+Note that, with *Keep the copyright information (DMCA compliance)* on (the default), the name of the author stays in photos and videos that carry it, as the US copyright law requires. It can be personal data: untick the setting if you prefer to remove it.
 
 Note that the optional log of the module can itself store personal data (for example a GPS position, if values are logged). By default it stores field names only and deletes entries after 30 days. Logged values are never shown in the interface.
 

@@ -53,6 +53,18 @@ final class VideoCleaner implements CleanerInterface
      */
     private const COPYRIGHT_ATOMS = ["\xA9cpy", "\xA9aut", 'cprt', 'auth'];
 
+    /** iTunes-style meta items kept: copyright and artist. */
+    private const COPYRIGHT_ITEMS = ['cprt', "\xA9ART"];
+
+    /** QuickTime metadata keys kept: Apple names, and the plain names ffmpeg writes. */
+    private const COPYRIGHT_KEYS = [
+        'com.apple.quicktime.copyright', 'com.apple.quicktime.author', 'com.apple.quicktime.artist',
+        'copyright', 'author', 'artist',
+    ];
+
+    /** Largest top-level XMP box read to keep its copyright information. */
+    private const MAX_COPYRIGHT_BOX_BYTES = 4194304;
+
     /**
      * @param string $format format group reported in the result (video, or audio for M4A)
      */
@@ -132,6 +144,23 @@ final class VideoCleaner implements CleanerInterface
                 continue;
             }
             $isXmp = $type === 'uuid';
+            if ($isXmp && $options->keepCopyright && $box['size'] <= self::MAX_COPYRIGHT_BOX_BYTES) {
+                $raw = IsoBmff::readAt($fh, $box['start'], $box['size']);
+                $kept = $this->copyrightBox($raw, $box['header'], true);
+                if ($kept !== null && $kept[0] === $raw) {
+                    continue;
+                }
+                if ($kept !== null) {
+                    $patches[$box['start']] = ['size' => $box['size'], 'large' => false, 'replace' => $kept[0]];
+                    $removed[] = (new MetadataBlock(
+                        MetadataBlock::TYPE_XMP,
+                        'uuid:XMP',
+                        $box['size'],
+                        $options->collectPayloads && $box['size'] - $box['header'] <= $options->maxPayloadBytes ? substr($raw, $box['header']) : null,
+                    ))->withKeptFields($kept[1]);
+                    continue;
+                }
+            }
             $payload = null;
             if ($options->collectPayloads && $isXmp && $box['size'] - $box['header'] <= $options->maxPayloadBytes) {
                 $payload = IsoBmff::readAt($fh, $box['start'] + $box['header'], $box['size'] - $box['header']);
@@ -163,22 +192,23 @@ final class VideoCleaner implements CleanerInterface
             $location = $path . '/' . IsoBmff::printable($type);
             $isXmp = $type === 'uuid' && substr($data, $box['start'] + $box['header'] - 16, 16) === IsoBmff::XMP_UUID;
 
-            if ($type === 'udta' && $options->keepCopyright) {
-                $body = substr($data, $box['start'] + $box['header'], $box['size'] - $box['header']);
-                $kept = $this->copyrightAtoms($body);
-                if ($kept !== null && $kept[0] === null) {
-                    // Holds nothing but copyright atoms: kept as it is.
+            if ($options->keepCopyright && (in_array($type, self::METADATA_BOXES, true) || $isXmp)) {
+                $raw = substr($data, $box['start'], $box['size']);
+                $kept = $this->copyrightBox($raw, $box['header'], $isXmp);
+                if ($kept !== null && $kept[0] === $raw) {
+                    // Holds nothing but the copyright information (written by this module).
                     continue;
                 }
                 if ($kept !== null) {
-                    // Rewritten in place with only the copyright atoms, followed by a free box.
-                    $patches[$base + $box['start']] = ['size' => $box['size'], 'large' => $box['header'] === 16, 'udta' => $kept[0]];
+                    // Rewritten in place with only the copyright information, followed by a free box.
+                    $body = substr($raw, $box['header']);
+                    $patches[$base + $box['start']] = ['size' => $box['size'], 'large' => $box['header'] === 16, 'replace' => $kept[0]];
                     $removed[] = (new MetadataBlock(
-                        MetadataBlock::TYPE_QUICKTIME,
-                        $location,
+                        $isXmp ? MetadataBlock::TYPE_XMP : MetadataBlock::TYPE_QUICKTIME,
+                        $isXmp ? $path . '/uuid:XMP' : $location,
                         $box['size'],
-                        null,
-                        $options->collectPayloads ? $this->describe($type, $body, $location) : [],
+                        $options->collectPayloads && $isXmp && strlen($body) <= $options->maxPayloadBytes ? $body : null,
+                        $options->collectPayloads && !$isXmp ? $this->describe($type, $body, $location) : [],
                     ))->withKeptFields($kept[1]);
                     continue;
                 }
@@ -284,10 +314,13 @@ final class VideoCleaner implements CleanerInterface
     {
         $writes = [];
         foreach ($patches as $offset => $patch) {
-            if (isset($patch['udta'])) {
-                $udta = pack('N', 8 + strlen($patch['udta'])) . 'udta' . $patch['udta'];
-                $writes[$offset] = $udta . pack('N', $patch['size'] - strlen($udta)) . 'free';
-                $writes[$offset + strlen($udta) + 8] = $patch['size'] - strlen($udta) - 8;
+            if (isset($patch['replace'])) {
+                // A smaller box holding the kept copyright information, then a free box for the rest.
+                $rest = $patch['size'] - strlen($patch['replace']);
+                $writes[$offset] = $rest > 0 ? $patch['replace'] . pack('N', $rest) . 'free' : $patch['replace'];
+                if ($rest > 8) {
+                    $writes[$offset + strlen($patch['replace']) + 8] = $rest - 8;
+                }
                 continue;
             }
             $header = $patch['large']
@@ -302,33 +335,139 @@ final class VideoCleaner implements CleanerInterface
     }
 
     /**
-     * The copyright atoms of a udta box, as raw bytes, with their names for
-     * the log. Returns [null, names] when the box holds nothing else (it is
-     * kept as it is), and null when it holds no copyright atom or cannot be
-     * read: the box is then removed as usual.
+     * The new content of a udta, meta or XMP uuid box that holds copyright
+     * information: a box of at most the same size holding only that
+     * information, with the names of the kept fields for the log. Returns
+     * null when there is nothing to keep, the box cannot be read, or the rest
+     * of the space would be too small for a free box: the box is then
+     * removed as usual.
      *
-     * @return array{0: string|null, 1: string[]}|null
+     * - udta: the ©cpy, ©aut, cprt and auth atoms, and the copyright items of a meta box inside it;
+     * - meta: the copyright and artist items, iTunes style (cprt, ©ART) or Apple keys (mdta);
+     * - XMP: a new packet with the copyright properties, padded to the same size.
+     *
+     * @return array{0: string, 1: string[]}|null
      */
-    private function copyrightAtoms(string $body): ?array
+    private function copyrightBox(string $raw, int $header, bool $isXmp): ?array
     {
+        $type = substr($raw, 4, 4);
+        $body = substr($raw, $header);
+        if ($isXmp) {
+            $built = CopyrightKeeper::buildXmp($body, strlen($body));
+
+            return $built === null ? null : [substr($raw, 0, $header) . $built[0], $built[1]];
+        }
         try {
-            $children = IsoBmff::boxes($body, 0, strlen($body));
+            $kept = $type === 'meta' ? $this->copyrightMeta($body) : $this->copyrightUdta($body);
         } catch (CleanerException) {
             return null;
         }
+        if ($kept === null) {
+            return null;
+        }
+        $box = pack('N', 8 + strlen($kept[0])) . $type . $kept[0];
+        $rest = strlen($raw) - strlen($box);
+        if ($rest < 0 || ($rest > 0 && $rest < 8)) {
+            return null;
+        }
+
+        return [$box, $kept[1]];
+    }
+
+    /**
+     * @return array{0: string, 1: string[]}|null body of the new udta box, kept field names
+     */
+    private function copyrightUdta(string $body): ?array
+    {
         $kept = '';
         $names = [];
-        foreach ($children as $child) {
+        foreach (IsoBmff::boxes($body, 0, strlen($body)) as $child) {
             if (in_array($child['type'], self::COPYRIGHT_ATOMS, true)) {
                 $kept .= substr($body, $child['start'], $child['size']);
                 $names[] = 'QuickTime:' . self::atomName($child['type']);
+            } elseif ($child['type'] === 'meta') {
+                $meta = $this->copyrightMeta(substr($body, $child['start'] + $child['header'], $child['size'] - $child['header']));
+                if ($meta !== null) {
+                    $kept .= pack('N', 8 + strlen($meta[0])) . 'meta' . $meta[0];
+                    array_push($names, ...$meta[1]);
+                }
             }
+        }
+
+        return $names === [] ? null : [$kept, array_values(array_unique($names))];
+    }
+
+    /**
+     * @return array{0: string, 1: string[]}|null body of the new meta box, kept field names
+     */
+    private function copyrightMeta(string $body): ?array
+    {
+        // QuickTime meta starts with its children; ISO meta is a full box
+        // with 4 bytes of version and flags first.
+        $prefix = substr($body, 4, 4) === 'hdlr' ? '' : substr($body, 0, 4);
+        $hdlr = $keys = $ilst = null;
+        foreach (IsoBmff::boxes($body, strlen($prefix), strlen($body)) as $child) {
+            match ($child['type']) {
+                'hdlr' => $hdlr ??= $child,
+                'keys' => $keys ??= $child,
+                'ilst' => $ilst ??= $child,
+                default => null,
+            };
+        }
+        if ($hdlr === null || $ilst === null) {
+            return null;
+        }
+
+        $keyNames = [];
+        if ($keys !== null) {
+            $p = $keys['start'] + $keys['header'] + 8;
+            $end = $keys['start'] + $keys['size'];
+            $index = 1;
+            while ($p + 8 <= $end) {
+                $size = unpack('N', $body, $p)[1];
+                if ($size < 8 || $p + $size > $end) {
+                    return null;
+                }
+                $keyNames[$index++] = [substr($body, $p + 8, $size - 8), substr($body, $p, $size)];
+                $p += $size;
+            }
+        }
+
+        $items = '';
+        $newKeys = '';
+        $keyCount = 0;
+        $names = [];
+        foreach (IsoBmff::boxes($body, $ilst['start'] + $ilst['header'], $ilst['start'] + $ilst['size']) as $item) {
+            $raw = substr($body, $item['start'], $item['size']);
+            $key = $keyNames[unpack('N', $item['type'])[1]] ?? null;
+            if ($key !== null) {
+                if (!in_array($key[0], self::COPYRIGHT_KEYS, true) || isset($names['QuickTime:' . $key[0]])) {
+                    continue;
+                }
+                // Items refer to keys by their position: renumber them.
+                $keyCount++;
+                $newKeys .= $key[1];
+                $raw = substr($raw, 0, 4) . pack('N', $keyCount) . substr($raw, 8);
+                $names['QuickTime:' . $key[0]] = true;
+            } elseif (in_array($item['type'], self::COPYRIGHT_ITEMS, true)) {
+                $names['QuickTime:' . self::atomName($item['type'])] = true;
+            } else {
+                continue;
+            }
+            $items .= $raw;
         }
         if ($names === []) {
             return null;
         }
 
-        return [count($names) === count($children) ? null : $kept, array_values(array_unique($names))];
+        $new = $prefix . substr($body, $hdlr['start'], $hdlr['size']);
+        if ($keys !== null) {
+            $keysBody = substr($body, $keys['start'] + $keys['header'], 4) . pack('N', $keyCount) . $newKeys;
+            $new .= pack('N', 8 + strlen($keysBody)) . 'keys' . $keysBody;
+        }
+        $new .= pack('N', 8 + strlen($items)) . 'ilst' . $items;
+
+        return [$new, array_keys($names)];
     }
 
     /**
