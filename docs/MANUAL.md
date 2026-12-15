@@ -66,7 +66,7 @@ The US copyright law forbids removing or altering *copyright management informat
 - **EXIF:** `Artist`, `Copyright` (and `Orientation` when *Keep the photo orientation tag* is on).
 - **IPTC:** `By-line`, `Credit`, `CopyrightNotice` (and the character set of the record, so that accented names stay readable).
 - **XMP:** `dc:creator`, `dc:rights` (in every language), every `xmpRights` property (`Marked`, `WebStatement`, `UsageTerms`, `Owner`, `Certificate`), `photoshop:Credit`, `tiff:Artist`, `tiff:Copyright` and the PLUS `CopyrightOwner` and `ImageCreator` properties. The creator's and licensor's contact details (`Iptc4xmpCore:CreatorContactInfo`, PLUS `Licensor`: e-mail, address, phone) are removed.
-- **QuickTime/MP4:** the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes, the copyright and artist items of the iTunes-style `ilst` lists (`cprt`, `©ART`), and the `copyright`, `author` and `artist` metadata keys written by Apple devices and ffmpeg (`com.apple.quicktime.copyright`...).
+- **QuickTime/MP4:** the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes, the copyright, artist and author items of the iTunes-style `ilst` lists (`cprt`, `©ART`, `auth`), the copyright properties of the XMP packet (the `uuid` XMP box of MP4 files and the `udta/XMP_` atom of MOV files), and the `copyright`, `author` and `artist` metadata keys written by Apple devices and ffmpeg (`com.apple.quicktime.copyright`...).
 
 | Type | Where the kept fields are written |
 |---|---|

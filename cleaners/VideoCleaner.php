@@ -54,7 +54,7 @@ final class VideoCleaner implements CleanerInterface
     private const COPYRIGHT_ATOMS = ["\xA9cpy", "\xA9aut", 'cprt', 'auth'];
 
     /** iTunes-style meta items kept: copyright and artist. */
-    private const COPYRIGHT_ITEMS = ['cprt', "\xA9ART"];
+    private const COPYRIGHT_ITEMS = ['cprt', "\xA9ART", 'auth'];
 
     /** QuickTime metadata keys kept: Apple names, and the plain names ffmpeg writes. */
     private const COPYRIGHT_KEYS = [
@@ -342,8 +342,8 @@ final class VideoCleaner implements CleanerInterface
      * of the space would be too small for a free box: the box is then
      * removed as usual.
      *
-     * - udta: the ©cpy, ©aut, cprt and auth atoms, and the copyright items of a meta box inside it;
-     * - meta: the copyright and artist items, iTunes style (cprt, ©ART) or Apple keys (mdta);
+     * - udta: the ©cpy, ©aut, cprt and auth atoms, the copyright properties of an XMP_ atom, and the copyright items of a meta box inside it;
+     * - meta: the copyright, artist and author items, iTunes style (cprt, ©ART, auth) or Apple keys (mdta);
      * - XMP: a new packet with the copyright properties, padded to the same size.
      *
      * @return array{0: string, 1: string[]}|null
@@ -386,6 +386,13 @@ final class VideoCleaner implements CleanerInterface
                 && $this->isTextAtom($child['type'], substr($body, $child['start'] + $child['header'], $child['size'] - $child['header']))) {
                 $kept .= substr($body, $child['start'], $child['size']);
                 $names[] = 'QuickTime:' . self::atomName($child['type']);
+            } elseif ($child['type'] === 'XMP_') {
+                // QuickTime (MOV) files keep their XMP packet in a udta/XMP_ atom.
+                $xmp = CopyrightKeeper::buildXmp(substr($body, $child['start'] + $child['header'], $child['size'] - $child['header']));
+                if ($xmp !== null) {
+                    $kept .= pack('N', 8 + strlen($xmp[0])) . 'XMP_' . $xmp[0];
+                    array_push($names, ...$xmp[1]);
+                }
             } elseif ($child['type'] === 'meta') {
                 $meta = $this->copyrightMeta(substr($body, $child['start'] + $child['header'], $child['size'] - $child['header']));
                 if ($meta !== null) {

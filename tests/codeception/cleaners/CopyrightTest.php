@@ -166,6 +166,9 @@ class CopyrightTest extends CleanerTestCase
             'mov, Apple keys' => ['meta.mov', ['-Keys:Copyright=(c) 2026 Jane Doe', '-Keys:Author=Jane Doe'],
                 ['Keys:Copyright' => '(c) 2026 Jane Doe', 'Keys:Author' => 'Jane Doe'],
                 ['Keys:Make', 'Keys:Model', 'Keys:Location', 'UserData:LocationInformation']],
+            'mov, exiftool items, author and XMP_ atom' => ['meta.mov', ['-QuickTime:Copyright=(c) 2026 Jane Doe', '-QuickTime:Author=Jane Doe', '-XMP-dc:Rights=All rights reserved', '-XMP-iptcCore:CreatorWorkEmail=jane@example.com', '-XMP-exif:GPSLatitude=45.4'],
+                ['ItemList:Copyright' => '(c) 2026 Jane Doe', 'ItemList:Author' => 'Jane Doe', 'XMP-dc:Rights' => 'All rights reserved'],
+                ['XMP-iptcCore:CreatorWorkEmail', 'XMP-exif:GPSLatitude', 'Keys:Make', 'UserData:LocationInformation']],
             'm4a, iTunes items' => ['meta.m4a', ['-QuickTime:Copyright=(c) 2026 Jane Doe', '-QuickTime:Artist=Jane Doe'],
                 ['ItemList:Copyright' => '(c) 2026 Jane Doe', 'ItemList:Artist' => 'Jane Doe', 'Keys:Artist' => 'Jane Doe'],
                 ['Keys:Title', 'Keys:Comment', 'Keys:Location', 'Keys:DateTimeOriginal', 'UserData:LocationInformation']],
@@ -455,23 +458,5 @@ class CopyrightTest extends CleanerTestCase
         $this->assertSame(0, $this->writeTags($write, $path), 'exiftool could not prepare the fixture.');
 
         return $path;
-    }
-
-    /**
-     * Writes tags with exiftool through an argument file: on Windows the
-     * command line is limited to 8 KB and the console code page would change
-     * non-ASCII values, while an argument file is read as UTF-8 everywhere.
-     *
-     * @param string[] $args exiftool arguments, one per line in the file
-     * @return int exiftool's exit code
-     */
-    private function writeTags(array $args, string ...$paths): int
-    {
-        $argfile = tempnam(sys_get_temp_dir(), 'mc-args');
-        file_put_contents($argfile, implode("\n", ['-q', '-m', '-overwrite_original', ...$args, ...$paths]) . "\n");
-        exec('exiftool -@ ' . escapeshellarg($argfile) . ' 2>' . self::nullDevice(), $out, $code);
-        unlink($argfile);
-
-        return $code;
     }
 }

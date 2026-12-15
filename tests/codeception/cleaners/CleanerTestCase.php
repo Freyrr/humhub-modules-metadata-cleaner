@@ -72,6 +72,24 @@ abstract class CleanerTestCase extends Unit
     }
 
     /**
+     * Writes tags with exiftool through an argument file: on Windows the
+     * command line is limited to 8 KB and the console code page would change
+     * non-ASCII values, while an argument file is read as UTF-8 everywhere.
+     *
+     * @param string[] $args exiftool arguments, one per line in the file
+     * @return int exiftool's exit code
+     */
+    protected function writeTags(array $args, string ...$paths): int
+    {
+        $argfile = tempnam(sys_get_temp_dir(), 'mc-args');
+        file_put_contents($argfile, implode("\n", ['-q', '-m', '-overwrite_original', ...$args, ...$paths]) . "\n");
+        exec('exiftool -@ ' . escapeshellarg($argfile) . ' 2>' . self::nullDevice(), $out, $code);
+        unlink($argfile);
+
+        return $code;
+    }
+
+    /**
      * Where to send stderr so that it is discarded on this OS.
      */
     protected static function nullDevice(): string
