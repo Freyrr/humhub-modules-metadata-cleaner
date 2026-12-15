@@ -28,6 +28,7 @@ use humhub\widgets\form\ActiveForm;
     </div>
 </div>
 <?= $form->field($model, 'keepOrientation')->checkbox() ?>
+<?= $form->field($model, 'keepCopyright')->checkbox() ?>
 <?= $form->field($model, 'onError')->dropDownList(ConfigureForm::onErrorOptions()) ?>
 <?= Html::saveButton() ?>
 <?php ActiveForm::end() ?>

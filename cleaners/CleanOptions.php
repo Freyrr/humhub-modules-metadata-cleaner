@@ -24,6 +24,10 @@ final class CleanOptions
         /** Largest file a memory-bound cleaner may handle, in bytes.
          *  Bigger files are rejected instead of exhausting PHP memory. */
         public readonly int $maxMemoryFileBytes = self::DEFAULT_MAX_MEMORY_FILE_BYTES,
+        /** Keep the copyright information (author, copyright notice, credit,
+         *  usage terms) of EXIF, IPTC and XMP, see CopyrightKeeper. When false
+         *  the cleaners remove it like any other metadata. */
+        public readonly bool $keepCopyright = false,
     ) {
     }
 }

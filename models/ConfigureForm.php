@@ -20,6 +20,7 @@ class ConfigureForm extends Model
     public $logRetentionDays;
     public $statsRetentionMonths;
     public $keepOrientation;
+    public $keepCopyright;
     public $onError;
     public $formats;
 
@@ -38,6 +39,7 @@ class ConfigureForm extends Model
         $this->logRetentionDays = $this->module->getLogRetentionDays();
         $this->statsRetentionMonths = $this->module->getStatsRetentionMonths();
         $this->keepOrientation = $this->module->getKeepOrientation();
+        $this->keepCopyright = $this->module->getKeepCopyright();
         $this->onError = $this->module->getOnError();
         $this->formats = $this->module->getEnabledFormats();
     }
@@ -45,12 +47,12 @@ class ConfigureForm extends Model
     public function rules()
     {
         return [
-            [['logMode', 'logRetentionDays', 'statsRetentionMonths', 'keepOrientation', 'onError'], 'required'],
+            [['logMode', 'logRetentionDays', 'statsRetentionMonths', 'keepOrientation', 'keepCopyright', 'onError'], 'required'],
             ['logMode', 'in', 'range' => array_keys(self::logModeOptions())],
             ['onError', 'in', 'range' => array_keys(self::onErrorOptions())],
             ['logRetentionDays', 'integer', 'min' => 1, 'max' => 3650],
             ['statsRetentionMonths', 'integer', 'min' => 1, 'max' => 120],
-            ['keepOrientation', 'boolean'],
+            [['keepOrientation', 'keepCopyright'], 'boolean'],
             ['formats', 'filter', 'filter' => static fn($value) => is_array($value) ? array_values($value) : []],
             ['formats', 'each', 'rule' => ['in', 'range' => array_keys(self::formatOptions())]],
         ];
@@ -63,6 +65,7 @@ class ConfigureForm extends Model
             'logRetentionDays' => Yii::t('MetadataCleanerModule.base', 'Keep log entries for (days)'),
             'statsRetentionMonths' => Yii::t('MetadataCleanerModule.base', 'Keep statistics for (months)'),
             'keepOrientation' => Yii::t('MetadataCleanerModule.base', 'Keep the photo orientation tag'),
+            'keepCopyright' => Yii::t('MetadataCleanerModule.base', 'Keep the copyright information (DMCA compliance)'),
             'onError' => Yii::t('MetadataCleanerModule.base', 'When a file cannot be cleaned'),
             'formats' => Yii::t('MetadataCleanerModule.base', 'File types to clean'),
         ];
@@ -75,6 +78,7 @@ class ConfigureForm extends Model
             'logRetentionDays' => Yii::t('MetadataCleanerModule.base', 'Older entries are deleted automatically every day.'),
             'statsRetentionMonths' => Yii::t('MetadataCleanerModule.base', 'Monthly totals older than this are deleted automatically every day.'),
             'keepOrientation' => Yii::t('MetadataCleanerModule.base', 'Without it, some photos taken with a phone are shown rotated.'),
+            'keepCopyright' => Yii::t('MetadataCleanerModule.base', 'Keeps the author, copyright notice, credit and usage terms of photos and videos, and removes everything else (GPS position, device, dates, editing history...). The US copyright law (DMCA, 17 U.S.C. §1202) forbids removing this copyright management information, so keep this setting on to be DMCA compliant. Note: the author name can be personal data; untick only if you prefer to remove it as well.'),
             'formats' => Yii::t('MetadataCleanerModule.base', 'Files of unticked types are stored as uploaded, with their metadata.'),
             'onError' => Yii::t('MetadataCleanerModule.base', 'Applies to new uploads only. Files whose content is saved in another way (for example a new version of an existing file, a save from an online editor or the cleaning of existing files) are never rejected or deleted: their content is kept unchanged and the error is logged.'),
         ];
@@ -125,6 +129,7 @@ class ConfigureForm extends Model
         $settings->set('logRetentionDays', (int)$this->logRetentionDays);
         $settings->set('statsRetentionMonths', (int)$this->statsRetentionMonths);
         $settings->set('keepOrientation', (bool)$this->keepOrientation ? 1 : 0);
+        $settings->set('keepCopyright', (bool)$this->keepCopyright ? 1 : 0);
         $settings->set('onError', $this->onError);
         $settings->set('formats', implode(',', array_intersect(FormatDetector::ALL_FORMATS, (array)$this->formats)));
 

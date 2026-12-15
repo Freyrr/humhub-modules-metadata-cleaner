@@ -8,11 +8,13 @@ namespace metadataCleaner\unit;
 
 use humhub\modules\file\models\File;
 use humhub\modules\file\models\FileUpload;
+use humhub\modules\metadataCleaner\cleaners\CleanOptions;
 use humhub\modules\metadataCleaner\cleaners\InternalErrorException;
 use humhub\modules\metadataCleaner\Events;
 use humhub\modules\metadataCleaner\models\MetadataLog;
 use humhub\modules\metadataCleaner\models\MetadataStats;
 use humhub\modules\metadataCleaner\Module;
+use humhub\modules\metadataCleaner\readers\FieldExtractor;
 use humhub\modules\metadataCleaner\services\MetadataCleanerService;
 use humhub\modules\post\models\Post;
 use tests\codeception\_support\HumHubDbTestCase;
@@ -43,6 +45,7 @@ class EventsTest extends HumHubDbTestCase
         }
         $this->tmpFiles = [];
         $this->module()->settings->delete('onError');
+        $this->module()->settings->delete('keepCopyright');
         Yii::$container->clear(MetadataCleanerService::class);
         parent::_after();
     }
@@ -56,8 +59,49 @@ class EventsTest extends HumHubDbTestCase
 
         $after = file_get_contents($upload->uploadedFile->tempName);
         $this->assertNotSame($before, $after);
-        $this->assertFalse((new MetadataCleanerService())->cleanPath($upload->uploadedFile->tempName)->hadMetadata());
+        $this->assertFalse($this->module()->getCleanerService()->cleanPath($upload->uploadedFile->tempName)->hadMetadata());
         $this->assertSame(strlen($after), (int)$upload->size);
+    }
+
+    /**
+     * DMCA §1202: by default the copyright information of an upload is kept
+     * and everything else is removed.
+     */
+    public function testCopyrightIsKeptByDefault(): void
+    {
+        $this->assertTrue($this->module()->getKeepCopyright());
+        $upload = $this->upload('meta-plain.jpg', 'image/jpeg');
+        $this->assertTrue($upload->validate());
+
+        $fields = $this->remainingFields($upload->uploadedFile->tempName);
+        $this->assertArrayHasKey('IPTC:By-line', $fields);
+        $this->assertArrayHasKey('XMP:dc:creator', $fields);
+        $this->assertSame([], array_filter(array_keys($fields), static fn($name) => preg_match('/GPS|Make|Model|City|SerialNumber|CreatorTool/', $name)));
+    }
+
+    public function testCopyrightIsRemovedWhenTheSettingIsOff(): void
+    {
+        $this->module()->settings->set('keepCopyright', 0);
+        $upload = $this->upload('meta-plain.jpg', 'image/jpeg');
+        $this->assertTrue($upload->validate());
+
+        $this->assertSame([], $this->remainingFields($upload->uploadedFile->tempName));
+    }
+
+    /**
+     * Names of the metadata fields still in a file: what a full cleaning
+     * (copyright not kept) would remove. The file itself is not changed.
+     *
+     * @return array<string, string>
+     */
+    private function remainingFields(string $path): array
+    {
+        $copy = tempnam(sys_get_temp_dir(), 'mdc');
+        $this->tmpFiles[] = $copy;
+        copy($path, $copy);
+        $result = (new MetadataCleanerService(new CleanOptions(keepOrientation: false, collectPayloads: true)))->cleanPath($copy);
+
+        return array_diff_key((new FieldExtractor())->extract($result->removed), ['EXIF:IFD0:Orientation' => '']);
     }
 
     public function testUploadThatCannotBeCleanedIsAcceptedByDefault(): void

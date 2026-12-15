@@ -19,6 +19,8 @@ return [
     'Format' => 'Format',
     'Keep log entries for (days)' => 'Protokolleinträge aufbewahren für (Tage)',
     'Keep statistics for (months)' => 'Statistiken aufbewahren für (Monate)',
+    'Keep the copyright information (DMCA compliance)' => 'Copyright-Informationen behalten (DMCA-konform)',
+    'Keeps the author, copyright notice, credit and usage terms of photos and videos, and removes everything else (GPS position, device, dates, editing history...). The US copyright law (DMCA, 17 U.S.C. §1202) forbids removing this copyright management information, so keep this setting on to be DMCA compliant. Note: the author name can be personal data; untick only if you prefer to remove it as well.' => 'Behält Urheber, Copyright-Vermerk, Credit und Nutzungsbedingungen von Fotos und Videos und entfernt alles andere (GPS-Position, Gerät, Datumsangaben, Bearbeitungsverlauf...). Das US-Urheberrecht (DMCA, 17 U.S.C. §1202) verbietet das Entfernen dieser Informationen zur Rechteverwaltung: Lassen Sie diese Einstellung aktiviert, um DMCA-konform zu sein. Hinweis: Der Name des Urhebers kann ein personenbezogenes Datum sein; deaktivieren Sie die Option nur, wenn Sie auch ihn entfernen möchten.',
     'Keep the photo orientation tag' => 'Ausrichtungs-Tag des Fotos behalten',
     'Log of removed metadata' => 'Protokoll der entfernten Metadaten',
     'MIME type' => 'MIME-Typ',

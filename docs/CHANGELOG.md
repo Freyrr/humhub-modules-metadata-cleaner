@@ -1,6 +1,10 @@
 Changelog
 =========
 
+1.0.8 (December 15, 2026)
+-------------------------
+- Enh: New setting *Keep the copyright information (DMCA compliance)*, on by default, as asked in the Marketplace review: the author, copyright notice, credit and usage terms of JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV/M4A files are kept, as 17 U.S.C. §1202 forbids removing them; GPS, device, dates, editing history and every other field are still removed. Kept: EXIF `Artist`/`Copyright`, IPTC `By-line`/`Credit`/`CopyrightNotice`, XMP `dc:creator`/`dc:rights`/`xmpRights`/`photoshop:Credit`/`tiff:Artist`/`tiff:Copyright`/PLUS owner and creator, and the QuickTime copyright, author and artist atoms, items and keys. The fields are written in one new minimal block of each type; several blocks of a type are merged into one. Only plain text values up to 4 KB are kept; binary data and nested foreign XML are removed. The setting's note says that the author name can be personal data. Unticked, files are cleaned exactly as in 1.0.7. See *Copyright information (DMCA)* in MANUAL.md.
+
 1.0.7 (December 13, 2026)
 -------------------------
 - Fix: The check for a stored file replaced during cleaning no longer calls `fileSize()` on storage managers that do not provide it (it is not part of `StorageManagerInterface`); the hash check alone decides there.

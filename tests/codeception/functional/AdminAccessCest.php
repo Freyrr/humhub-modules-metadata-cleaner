@@ -21,6 +21,32 @@ class AdminAccessCest
         $I->see('Existing files');
     }
 
+    /**
+     * The DMCA setting is shown ticked by default, with its note, and can be switched off.
+     */
+    public function testCopyrightSettingIsOnByDefaultAndCanBeSwitchedOff(FunctionalTester $I): void
+    {
+        $I->amAdmin();
+        $I->amOnRoute('/metadata-cleaner/admin');
+        $I->see('Keep the copyright information (DMCA compliance)');
+        $I->see('the author name can be personal data');
+        $I->seeCheckboxIsChecked('#configureform-keepcopyright');
+
+        $I->uncheckOption('#configureform-keepcopyright');
+        $I->click('Save');
+        $I->seeResponseCodeIs(200);
+        $I->amOnRoute('/metadata-cleaner/admin');
+        $I->dontSeeCheckboxIsChecked('#configureform-keepcopyright');
+        if (\Yii::$app->getModule('metadata-cleaner')->getKeepCopyright()) {
+            throw new \RuntimeException('The setting was not saved.');
+        }
+
+        $I->checkOption('#configureform-keepcopyright');
+        $I->click('Save');
+        $I->amOnRoute('/metadata-cleaner/admin');
+        $I->seeCheckboxIsChecked('#configureform-keepcopyright');
+    }
+
     public function testUserCannotOpenTheSettings(FunctionalTester $I): void
     {
         $I->amUser2();
