@@ -206,6 +206,10 @@ final class JpegCleaner implements CleanerInterface
     {
         $segments = [];
         $tiff = $copyright->exif();
+        if ($tiff !== null && strlen(self::EXIF_ID . $tiff) > self::MAX_SEGMENT_PAYLOAD) {
+            // Cannot happen with values of at most 4 KB; kept as a safety net.
+            $tiff = null;
+        }
         $segments[] = $copyright->settle(
             CopyrightCollector::EXIF,
             $tiff === null ? null : self::segment(0xE1, self::EXIF_ID . $tiff),

@@ -22,7 +22,12 @@ use DOMElement;
  * - EXIF: Artist, Copyright (and Orientation when the cleaner asks for it);
  * - IPTC: By-line, Credit, CopyrightNotice (and the coded character set);
  * - XMP: dc:creator, dc:rights, every xmpRights property, photoshop:Credit,
- *   tiff:Artist and tiff:Copyright, PLUS CopyrightOwner, ImageCreator and Licensor.
+ *   tiff:Artist and tiff:Copyright, PLUS CopyrightOwner and ImageCreator.
+ *
+ * Only plain text is kept: every value must be valid text without control
+ * characters and at most MAX_VALUE_BYTES long, and XMP values are rebuilt
+ * from their text (simple values, or Seq/Bag/Alt lists of text items), so
+ * that no other data can hide in the kept fields.
  *
  * The built blocks are deterministic: building again from a built block
  * gives the same bytes, so a file cleaned once is not changed again.
@@ -44,12 +49,20 @@ final class CopyrightKeeper
         'http://ns.adobe.com/xap/1.0/rights/' => null,
         'http://ns.adobe.com/photoshop/1.0/' => ['Credit'],
         'http://ns.adobe.com/tiff/1.0/' => ['Artist', 'Copyright'],
-        'http://ns.useplus.org/ldf/xmp/1.0/' => ['CopyrightOwner', 'ImageCreator', 'Licensor'],
+        'http://ns.useplus.org/ldf/xmp/1.0/' => ['CopyrightOwner', 'ImageCreator'],
     ];
 
     private const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
     private const PHOTOSHOP_ID = "Photoshop 3.0\x00";
-    private const MAX_VALUE_BYTES = 65536;
+    /**
+     * Largest kept value, in bytes. A copyright notice or an author name is
+     * short: a larger value, or one that is not plain text, is not kept, so
+     * that the kept fields cannot carry hidden data.
+     */
+    public const MAX_VALUE_BYTES = 4096;
+
+    /** Largest kept XMP property (all its values together), in bytes. */
+    private const MAX_PROPERTY_BYTES = 16384;
     private const MAX_XMP_BYTES = 4194304;
 
     /**
@@ -63,6 +76,23 @@ final class CopyrightKeeper
         if ($index !== null && isset($removed[$index]) && $fields !== []) {
             $removed[$index] = $removed[$index]->withKeptFields(array_values(array_unique(array_merge($removed[$index]->keptFields, $fields))));
         }
+    }
+
+    /**
+     * True for plain text of at most MAX_VALUE_BYTES: UTF-8 (or, when
+     * $utf8Only is false, Latin-1 as older EXIF and IPTC writers use)
+     * without control characters other than tab and line breaks.
+     */
+    public static function isText(string $value, bool $utf8Only = true): bool
+    {
+        if (strlen($value) > self::MAX_VALUE_BYTES) {
+            return false;
+        }
+        if (mb_check_encoding($value, 'UTF-8')) {
+            return !preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\x{80}-\x{9F}]/u', $value);
+        }
+
+        return !$utf8Only && !preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/', $value);
     }
 
     // ---------------------------------------------------------------- EXIF
@@ -98,7 +128,10 @@ final class CopyrightKeeper
             if (!str_ends_with($value, "\x00")) {
                 $value .= "\x00";
             }
-            if (trim($value, "\x00 ") !== '') {
+            // Copyright may hold two NUL-separated parts (photographer, editor).
+            $parts = explode("\x00", rtrim($value, "\x00"));
+            if (trim($value, "\x00 ") !== '' && count($parts) <= 2
+                && array_filter($parts, static fn($part) => !self::isText($part, false)) === []) {
                 $tags[$tag] = $value;
             }
         }
@@ -187,7 +220,8 @@ final class CopyrightKeeper
             $raw = substr($iim, $p, 5 + $size);
             if ($record === 1 && $dataset === 90) {
                 $found['charset'] = $raw;
-            } elseif ($record === 2 && isset(self::IPTC_DATASETS[$dataset]) && trim(substr($raw, 5)) !== '') {
+            } elseif ($record === 2 && isset(self::IPTC_DATASETS[$dataset]) && trim(substr($raw, 5)) !== ''
+                && self::isText(substr($raw, 5), false)) {
                 $found['datasets'][] = [$dataset, $raw];
             }
             $p += 5 + $size;
@@ -309,7 +343,8 @@ final class CopyrightKeeper
             foreach ($source->getElementsByTagNameNS(self::RDF_NS, 'Description') as $sourceDescription) {
                 /** @var DOMElement $sourceDescription */
                 foreach ($sourceDescription->attributes as $attr) {
-                    if (self::keeps($attr->namespaceURI, $attr->localName) && !isset($names['XMP:' . $attr->nodeName])) {
+                    if (self::keeps($attr->namespaceURI, $attr->localName) && !isset($names['XMP:' . $attr->nodeName])
+                        && self::isText($attr->value)) {
                         self::declare($description, $attr->prefix, $attr->namespaceURI);
                         $description->setAttributeNS($attr->namespaceURI, $attr->nodeName, $attr->value);
                         $names['XMP:' . $attr->nodeName] = true;
@@ -317,9 +352,10 @@ final class CopyrightKeeper
                 }
                 foreach ($sourceDescription->childNodes as $child) {
                     if ($child instanceof DOMElement && self::keeps($child->namespaceURI, $child->localName)
-                        && !isset($names['XMP:' . $child->nodeName])) {
+                        && !isset($names['XMP:' . $child->nodeName])
+                        && ($copy = self::copyProperty($child, $doc)) !== null) {
                         self::declare($description, $child->prefix, $child->namespaceURI);
-                        $description->appendChild($doc->importNode($child, true));
+                        $description->appendChild($copy);
                         $names['XMP:' . $child->nodeName] = true;
                     }
                 }
@@ -332,6 +368,12 @@ final class CopyrightKeeper
         $head = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n";
         $tail = "\n<?xpacket end=\"w\"?>";
         $body = $doc->saveXML($meta);
+        // Copied elements repeat their namespace declarations: drop the redundant ones.
+        $clean = new DOMDocument();
+        if (!$clean->loadXML($body, LIBXML_NONET | LIBXML_NSCLEAN) || $clean->documentElement === null) {
+            return null;
+        }
+        $body = $clean->saveXML($clean->documentElement);
         $built = $head . $body . $tail;
         if ($size > 0) {
             $missing = $size - strlen($built);
@@ -349,6 +391,95 @@ final class CopyrightKeeper
         }
 
         return [$built, array_keys($names)];
+    }
+
+    /**
+     * A clean copy of a property element, rebuilt from its text: a simple
+     * text value, or a Seq, Bag or Alt list whose items are text (with their
+     * language) or, for PLUS structures, plain text fields of the same
+     * namespace. Anything else inside (other elements, attributes, comments)
+     * is not copied; a property that is not of that shape returns null.
+     */
+    private static function copyProperty(DOMElement $property, DOMDocument $doc): ?DOMElement
+    {
+        $copy = $doc->createElementNS($property->namespaceURI, $property->nodeName);
+        $elements = self::childElements($property);
+        if ($elements === []) {
+            $text = trim($property->textContent);
+            if ($text === '' || !self::isText($text)) {
+                return null;
+            }
+            $copy->appendChild($doc->createTextNode($text));
+
+            return $copy;
+        }
+        $list = $elements[0];
+        if (count($elements) !== 1 || $list->namespaceURI !== self::RDF_NS || !in_array($list->localName, ['Seq', 'Bag', 'Alt'], true)) {
+            return null;
+        }
+        $listCopy = $doc->createElementNS(self::RDF_NS, 'rdf:' . $list->localName);
+        $size = 0;
+        foreach (self::childElements($list) as $item) {
+            if ($item->namespaceURI !== self::RDF_NS || $item->localName !== 'li') {
+                continue;
+            }
+            $itemCopy = $doc->createElementNS(self::RDF_NS, 'rdf:li');
+            $fields = self::childElements($item);
+            if ($fields === []) {
+                $text = trim($item->textContent);
+                if ($text === '' || !self::isText($text)) {
+                    continue;
+                }
+                $lang = $item->getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang');
+                if ($lang !== '' && preg_match('/^[A-Za-z0-9-]{1,35}$/', $lang)) {
+                    $itemCopy->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:lang', $lang);
+                }
+                $itemCopy->appendChild($doc->createTextNode($text));
+                $size += strlen($text);
+            } else {
+                // A structure (rdf:parseType="Resource"), as PLUS uses for owners and creators.
+                if ($item->getAttributeNS(self::RDF_NS, 'parseType') !== 'Resource') {
+                    continue;
+                }
+                $itemCopy->setAttributeNS(self::RDF_NS, 'rdf:parseType', 'Resource');
+                foreach ($fields as $field) {
+                    $text = trim($field->textContent);
+                    if ($field->namespaceURI !== $property->namespaceURI || self::childElements($field) !== []
+                        || $text === '' || !self::isText($text)) {
+                        continue;
+                    }
+                    $fieldCopy = $doc->createElementNS($field->namespaceURI, $field->nodeName);
+                    $fieldCopy->appendChild($doc->createTextNode($text));
+                    $itemCopy->appendChild($fieldCopy);
+                    $size += strlen($text);
+                }
+                if (!$itemCopy->hasChildNodes()) {
+                    continue;
+                }
+            }
+            $listCopy->appendChild($itemCopy);
+        }
+        if (!$listCopy->hasChildNodes() || $size > self::MAX_PROPERTY_BYTES) {
+            return null;
+        }
+        $copy->appendChild($listCopy);
+
+        return $copy;
+    }
+
+    /**
+     * @return DOMElement[]
+     */
+    private static function childElements(DOMElement $element): array
+    {
+        $children = [];
+        foreach ($element->childNodes as $child) {
+            if ($child instanceof DOMElement) {
+                $children[] = $child;
+            }
+        }
+
+        return $children;
     }
 
     /**

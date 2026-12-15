@@ -70,9 +70,15 @@ final class PngCleaner implements CleanerInterface
             $body = substr($data, $pos + 8, $size);
             $pos += 12 + $size;
 
-            if ($options->keepCopyright && $this->isCopyrightText($type, $body)) {
-                // Standard Copyright and Author text chunks are kept as they are.
-                $out[] = $chunk;
+            if ($options->keepCopyright && ($text = $this->copyrightText($type, $body)) !== null) {
+                // Standard Copyright and Author text chunks are kept, rewritten as plain,
+                // uncompressed text (a chunk that is already so stays as it is).
+                $out[] = $text;
+                if ($text !== $chunk) {
+                    [$blockType, $location] = $this->describe($type, $body);
+                    $removed[] = (new MetadataBlock($blockType, $location, strlen($chunk)))
+                        ->withKeptFields([strtoupper($blockType) . ':' . $location]);
+                }
                 continue;
             }
             if ($options->keepCopyright && ($type === 'eXIf' || $this->xmpPacket($type, $body) !== null)) {
@@ -160,12 +166,44 @@ final class PngCleaner implements CleanerInterface
     }
 
     /**
-     * A text chunk with the standard Copyright or Author keyword.
+     * For a text chunk with the standard Copyright or Author keyword whose
+     * text is plain text of at most CopyrightKeeper::MAX_VALUE_BYTES: the
+     * chunk rewritten uncompressed (tEXt, or iTXt for international text).
+     * Null for any other chunk, which is then removed as usual.
      */
-    private function isCopyrightText(string $type, string $body): bool
+    private function copyrightText(string $type, string $body): ?string
     {
-        return in_array($type, ['tEXt', 'zTXt', 'iTXt'], true)
-            && in_array(explode("\x00", $body, 2)[0], self::COPYRIGHT_KEYWORDS, true);
+        if (!in_array($type, ['tEXt', 'zTXt', 'iTXt'], true)) {
+            return null;
+        }
+        [$keyword, $rest] = array_pad(explode("\x00", $body, 2), 2, null);
+        if ($rest === null || !in_array($keyword, self::COPYRIGHT_KEYWORDS, true)) {
+            return null;
+        }
+        $max = CopyrightKeeper::MAX_VALUE_BYTES;
+        if ($type === 'tEXt' || $type === 'zTXt') {
+            $text = $type === 'tEXt' ? $rest : (($rest[0] ?? '') === "\x00" ? @zlib_decode(substr($rest, 1), $max + 1) : false);
+            if (!is_string($text) || $text === '' || !CopyrightKeeper::isText($text, false)) {
+                return null;
+            }
+
+            return self::chunk('tEXt', $keyword . "\x00" . $text);
+        }
+        // iTXt: compression flag and method, language tag, translated keyword, text.
+        $parts = explode("\x00", substr($rest, 2), 3);
+        if (strlen($rest) < 2 || count($parts) !== 3 || !in_array($rest[0], ["\x00", "\x01"], true) || $rest[1] !== "\x00") {
+            return null;
+        }
+        [$lang, $translated, $text] = $parts;
+        if ($rest[0] === "\x01") {
+            $text = @zlib_decode($text, $max + 1);
+        }
+        if (!is_string($text) || $text === '' || !CopyrightKeeper::isText($text)
+            || !preg_match('/^[A-Za-z0-9-]{0,35}$/', $lang) || strlen($translated) > 200 || !CopyrightKeeper::isText($translated)) {
+            return null;
+        }
+
+        return self::chunk('iTXt', $keyword . "\x00\x00\x00" . $lang . "\x00" . $translated . "\x00" . $text);
     }
 
     /**

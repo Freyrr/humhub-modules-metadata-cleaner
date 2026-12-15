@@ -382,7 +382,8 @@ final class VideoCleaner implements CleanerInterface
         $kept = '';
         $names = [];
         foreach (IsoBmff::boxes($body, 0, strlen($body)) as $child) {
-            if (in_array($child['type'], self::COPYRIGHT_ATOMS, true)) {
+            if (in_array($child['type'], self::COPYRIGHT_ATOMS, true)
+                && $this->isTextAtom($child['type'], substr($body, $child['start'] + $child['header'], $child['size'] - $child['header']))) {
                 $kept .= substr($body, $child['start'], $child['size']);
                 $names[] = 'QuickTime:' . self::atomName($child['type']);
             } elseif ($child['type'] === 'meta') {
@@ -439,6 +440,9 @@ final class VideoCleaner implements CleanerInterface
         $names = [];
         foreach (IsoBmff::boxes($body, $ilst['start'] + $ilst['header'], $ilst['start'] + $ilst['size']) as $item) {
             $raw = substr($body, $item['start'], $item['size']);
+            if (!$this->isTextItem($body, $item)) {
+                continue;
+            }
             $key = $keyNames[unpack('N', $item['type'])[1]] ?? null;
             if ($key !== null) {
                 if (!in_array($key[0], self::COPYRIGHT_KEYS, true) || isset($names['QuickTime:' . $key[0]])) {
@@ -468,6 +472,74 @@ final class VideoCleaner implements CleanerInterface
         $new .= pack('N', 8 + strlen($items)) . 'ilst' . $items;
 
         return [$new, array_keys($names)];
+    }
+
+    /**
+     * True when a kept udta atom holds nothing but text of at most
+     * CopyrightKeeper::MAX_VALUE_BYTES, so that no other data is kept:
+     * QuickTime ©cpy/©aut entries (length, language, text), or 3GPP
+     * cprt/auth full boxes (version, flags, language, UTF-8 or UTF-16 text).
+     */
+    private function isTextAtom(string $type, string $value): bool
+    {
+        if (str_starts_with($type, "\xA9")) {
+            $p = 0;
+            $len = strlen($value);
+            $total = 0;
+            while ($p < $len) {
+                if ($p + 4 > $len) {
+                    return false;
+                }
+                $size = unpack('n', $value, $p)[1];
+                $text = substr($value, $p + 4, $size);
+                $total += $size;
+                if ($p + 4 + $size > $len || $text === '' || !CopyrightKeeper::isText($text, false) || $total > CopyrightKeeper::MAX_VALUE_BYTES) {
+                    return false;
+                }
+                $p += 4 + $size;
+            }
+
+            return $total > 0;
+        }
+        $text = substr($value, 6);
+        if (strlen($value) < 8 || strlen($text) > CopyrightKeeper::MAX_VALUE_BYTES + 2) {
+            return false;
+        }
+        if (str_starts_with($text, "\xFE\xFF")) {
+            // UTF-16 with byte order mark, ending with a 16-bit NUL.
+            $utf16 = substr($text, 2, -2);
+            if (!str_ends_with($text, "\x00\x00") || strlen($utf16) % 2 !== 0 || !mb_check_encoding($utf16, 'UTF-16BE')) {
+                return false;
+            }
+            $text = mb_convert_encoding($utf16, 'UTF-8', 'UTF-16BE');
+        } elseif (str_ends_with($text, "\x00") && substr_count($text, "\x00") === 1) {
+            $text = substr($text, 0, -1);
+        } else {
+            return false;
+        }
+
+        return $text !== '' && CopyrightKeeper::isText($text);
+    }
+
+    /**
+     * True when an ilst item holds exactly one "data" box with UTF-8 text of
+     * at most CopyrightKeeper::MAX_VALUE_BYTES.
+     */
+    private function isTextItem(string $body, array $item): bool
+    {
+        try {
+            $children = IsoBmff::boxes($body, $item['start'] + $item['header'], $item['start'] + $item['size']);
+        } catch (CleanerException) {
+            return false;
+        }
+        if (count($children) !== 1 || $children[0]['type'] !== 'data' || $children[0]['size'] < 17) {
+            return false;
+        }
+        $data = $children[0];
+        $dataType = unpack('N', $body, $data['start'] + 8)[1] & 0xFFFFFF;
+        $text = substr($body, $data['start'] + 16, $data['size'] - 16);
+
+        return $dataType === 1 && CopyrightKeeper::isText($text);
     }
 
     /**

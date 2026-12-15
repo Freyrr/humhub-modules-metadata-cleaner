@@ -327,6 +327,96 @@ class CopyrightTest extends CleanerTestCase
         return $segments;
     }
 
+    /**
+     * Only plain text survives in the kept fields: binary data, oversized
+     * values and foreign XML hidden inside them are removed.
+     */
+    public function testHiddenDataInKeptFieldsIsRemoved(): void
+    {
+        // EXIF: binary or oversized values are not kept; two NUL-separated parts are.
+        $exif = static fn(string $value) => CopyrightKeeper::exifTags(CopyrightKeeper::buildExif(null, [CopyrightKeeper::TAG_COPYRIGHT => $value]) ?? '');
+        $this->assertSame([], $exif("\x01\x02binary\xFF\x00"));
+        $this->assertSame([], $exif(str_repeat('A', CopyrightKeeper::MAX_VALUE_BYTES + 1) . "\x00"));
+        $this->assertSame([CopyrightKeeper::TAG_COPYRIGHT => "Jane\x00Editor\x00"], $exif("Jane\x00Editor\x00"));
+        $this->assertSame([CopyrightKeeper::TAG_COPYRIGHT => "Fot\xF3grafo\x00"], $exif("Fot\xF3grafo\x00"), 'Latin-1 text is accepted.');
+
+        // IPTC: a binary dataset is not kept.
+        $this->assertSame([], CopyrightKeeper::iptcDatasets("\x1C\x02\x74\x00\x04\x00\x01\x02\x03")['datasets']);
+
+        // XMP: foreign elements, comments and attributes inside a kept property are not copied.
+        $xmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+            . '<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:plus="http://ns.useplus.org/ldf/xmp/1.0/" xmlns:g="urn:hidden">'
+            . '<dc:creator><rdf:Seq><rdf:li>Jane<g:lat>45.1</g:lat></rdf:li></rdf:Seq></dc:creator>'
+            . '<dc:rights g:secret="x"><rdf:Alt><!-- hidden --><rdf:li xml:lang="x-default" g:more="y">(c) Jane</rdf:li><g:extra>data</g:extra></rdf:Alt></dc:rights>'
+            . '<plus:Licensor><rdf:Seq><rdf:li rdf:parseType="Resource"><plus:LicensorEmail>a@b.c</plus:LicensorEmail></rdf:li></rdf:Seq></plus:Licensor>'
+            . '<plus:CopyrightOwner><rdf:Seq><rdf:li rdf:parseType="Resource"><plus:CopyrightOwnerName>Jane</plus:CopyrightOwnerName><g:x>1</g:x></rdf:li></rdf:Seq></plus:CopyrightOwner>'
+            . '</rdf:Description></rdf:RDF></x:xmpmeta>';
+        [$packet, $names] = CopyrightKeeper::buildXmp($xmp);
+        $this->assertSame(['XMP:dc:rights', 'XMP:plus:CopyrightOwner'], $names);
+        foreach (['urn:hidden', '45.1', 'hidden', 'secret', 'data', 'a@b.c', 'Licensor'] as $hidden) {
+            $this->assertStringNotContainsString($hidden, $packet);
+        }
+        $this->assertStringContainsString('<rdf:li xml:lang="x-default">(c) Jane</rdf:li>', $packet);
+        $this->assertStringContainsString('<plus:CopyrightOwnerName>Jane</plus:CopyrightOwnerName>', $packet);
+        $this->assertSame($packet, CopyrightKeeper::buildXmp($packet)[0]);
+
+        // XMP: the same prefix bound to two namespaces in two descriptions still gives correct XML.
+        $clash = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+            . '<rdf:Description xmlns:a="http://purl.org/dc/elements/1.1/" a:rights="R"/>'
+            . '<rdf:Description xmlns:a="http://ns.adobe.com/xap/1.0/rights/" a:Marked="True"><a:Owner>O</a:Owner></rdf:Description>'
+            . '</rdf:RDF></x:xmpmeta>';
+        $doc = new \DOMDocument();
+        $this->assertTrue($doc->loadXML(substr(CopyrightKeeper::buildXmp($clash)[0], 54, -19)));
+        $description = $doc->getElementsByTagNameNS('http://www.w3.org/1999/02/22-rdf-syntax-ns#', 'Description')->item(0);
+        $this->assertSame('R', $description->getAttributeNS('http://purl.org/dc/elements/1.1/', 'rights'));
+        $this->assertSame('True', $description->getAttributeNS('http://ns.adobe.com/xap/1.0/rights/', 'Marked'));
+        $this->assertSame('O', $doc->getElementsByTagNameNS('http://ns.adobe.com/xap/1.0/rights/', 'Owner')->item(0)->textContent);
+    }
+
+    public function testHiddenDataInPngTextChunksIsRemoved(): void
+    {
+        $png = file_get_contents($this->fixture('plain.png'));
+        $chunk = static fn(string $type, string $body) => \humhub\modules\metadataCleaner\cleaners\PngCleaner::chunk($type, $body);
+        $with = static fn(string ...$chunks) => substr($png, 0, 33) . implode('', $chunks) . substr($png, 33);
+        $cleaner = new \humhub\modules\metadataCleaner\cleaners\PngCleaner();
+        $options = new CleanOptions(keepCopyright: true);
+
+        // Compressed text is rewritten as plain text; compressed binary data and oversized text are removed.
+        [$out] = $cleaner->cleanBytes($with(
+            $chunk('zTXt', "Copyright\x00\x00" . zlib_encode('(c) Jane', ZLIB_ENCODING_DEFLATE)),
+            $chunk('zTXt', "Author\x00\x00" . zlib_encode(random_bytes(3000), ZLIB_ENCODING_DEFLATE)),
+            $chunk('tEXt', "Copyright\x00" . str_repeat('A', CopyrightKeeper::MAX_VALUE_BYTES + 1)),
+            $chunk('iTXt', "Author\x00\x01\x00it\x00Autore\x00" . zlib_encode('Giovanna', ZLIB_ENCODING_DEFLATE)),
+        ), $options);
+        $this->assertStringContainsString($chunk('tEXt', "Copyright\x00(c) Jane"), $out);
+        $this->assertStringContainsString($chunk('iTXt', "Author\x00\x00\x00it\x00Autore\x00Giovanna"), $out);
+        $this->assertStringNotContainsString('zTXt', $out);
+        $this->assertStringNotContainsString(str_repeat('A', 100), $out);
+        $this->assertSame([$out, []], $cleaner->cleanBytes($out, $options), 'A second run changes nothing.');
+    }
+
+    public function testHiddenDataInVideoAtomsIsRemoved(): void
+    {
+        $cleaner = new \humhub\modules\metadataCleaner\cleaners\VideoCleaner();
+        $atom = new \ReflectionMethod($cleaner, 'isTextAtom');
+        $item = new \ReflectionMethod($cleaner, 'isTextItem');
+
+        $this->assertTrue($atom->invoke($cleaner, "\xA9cpy", pack('nn', 8, 0) . '(c) Jane'));
+        $this->assertFalse($atom->invoke($cleaner, "\xA9cpy", pack('nn', 6, 0) . "\x00\x01\x02\xFF\xFE\x03"));
+        $this->assertFalse($atom->invoke($cleaner, "\xA9cpy", pack('nn', 8, 0) . '(c) Jane' . 'trailing data'));
+        $this->assertTrue($atom->invoke($cleaner, 'cprt', "\x00\x00\x00\x00\x15\xC7(c) Jane\x00"));
+        $this->assertTrue($atom->invoke($cleaner, 'cprt', "\x00\x00\x00\x00\x15\xC7\xFE\xFF" . mb_convert_encoding('(c) Jane', 'UTF-16BE') . "\x00\x00"));
+        $this->assertFalse($atom->invoke($cleaner, 'cprt', "\x00\x00\x00\x00\x15\xC7(c) Jane\x00hidden\x00"));
+
+        $data = static fn(int $type, string $value) => pack('N', 16 + strlen($value)) . 'data' . pack('NN', $type, 0) . $value;
+        $ilstItem = static fn(string ...$children) => pack('N', 8 + strlen(implode('', $children))) . 'cprt' . implode('', $children);
+        $check = static fn(string $raw) => $item->invoke($cleaner, $raw, ['start' => 0, 'size' => strlen($raw), 'header' => 8]);
+        $this->assertTrue($check($ilstItem($data(1, '(c) Jane'))));
+        $this->assertFalse($check($ilstItem($data(13, "\xFF\xD8 picture"))), 'Not UTF-8 text.');
+        $this->assertFalse($check($ilstItem($data(1, '(c) Jane'), $data(1, 'second value'))), 'Only one value.');
+        $this->assertFalse($check($ilstItem($data(1, "\x00\x01binary"))));
+    }
+
     private function prepare(string $fixture, array $write): string
     {
         $this->requireExiftool();

@@ -65,13 +65,13 @@ The US copyright law forbids removing or altering *copyright management informat
 
 - **EXIF:** `Artist`, `Copyright` (and `Orientation` when *Keep the photo orientation tag* is on).
 - **IPTC:** `By-line`, `Credit`, `CopyrightNotice` (and the character set of the record, so that accented names stay readable).
-- **XMP:** `dc:creator`, `dc:rights` (in every language), every `xmpRights` property (`Marked`, `WebStatement`, `UsageTerms`, `Owner`, `Certificate`), `photoshop:Credit`, `tiff:Artist`, `tiff:Copyright` and the PLUS `CopyrightOwner`, `ImageCreator` and `Licensor` properties. The creator's contact details (`Iptc4xmpCore:CreatorContactInfo`: e-mail, address, phone) are removed.
+- **XMP:** `dc:creator`, `dc:rights` (in every language), every `xmpRights` property (`Marked`, `WebStatement`, `UsageTerms`, `Owner`, `Certificate`), `photoshop:Credit`, `tiff:Artist`, `tiff:Copyright` and the PLUS `CopyrightOwner` and `ImageCreator` properties. The creator's and licensor's contact details (`Iptc4xmpCore:CreatorContactInfo`, PLUS `Licensor`: e-mail, address, phone) are removed.
 - **QuickTime/MP4:** the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes, the copyright and artist items of the iTunes-style `ilst` lists (`cprt`, `©ART`), and the `copyright`, `author` and `artist` metadata keys written by Apple devices and ffmpeg (`com.apple.quicktime.copyright`...).
 
 | Type | Where the kept fields are written |
 |---|---|
 | JPEG | one new EXIF, one new XMP and one new IPTC segment |
-| PNG | one new `eXIf` and one new XMP `iTXt` chunk; the standard `Copyright` and `Author` text chunks are kept as they are |
+| PNG | one new `eXIf` and one new XMP `iTXt` chunk; the standard `Copyright` and `Author` text chunks are kept, rewritten as uncompressed text |
 | WebP | one new EXIF and one new XMP chunk (extended WebP files only: simple files without a VP8X header cannot hold metadata) |
 | GIF | one new XMP application extension |
 | TIFF, RAW (DNG, CR2, NEF...) | the `Artist` and `Copyright` tags stay; the XMP and IPTC tags are replaced by new values holding only the kept fields |
@@ -81,9 +81,11 @@ The US copyright law forbids removing or altering *copyright management informat
 How it works:
 
 - The original metadata blocks, with all their other fields, are removed, and the kept fields are written in new, minimal blocks. When a file holds several blocks of the same type (for example a block written by this module and one added later by an editor), their copyright fields are merged into **one** block of each type: the first value found for a field wins.
+- In JPEG files, only the main XMP packet is read: the copyright fields of the *extended* XMP segments (used for very large packets) are not kept; those segments are removed as before.
 - A file that already holds only the kept fields (for example a file cleaned before) is not changed again.
 - The log does not list the kept fields among the removed ones.
-- Copyright fields that cannot be read safely (an XMP packet that is not well-formed XML or declares entities, a value larger than 64 KB, a value that points outside its block) are not copied: their block is removed as before. A technical error of the module never damages or rejects a file: the original is restored and stored as uploaded, and the error is logged (see *When a file cannot be cleaned*).
+- Only plain text is kept: each value must be readable text (UTF-8, or Latin-1 in EXIF, IPTC and PNG `tEXt`) of at most 4 KB, without control characters. XMP values are rebuilt as text or as simple lists of text (`rdf:Seq`, `rdf:Bag`, `rdf:Alt`, PLUS structures with text fields); any other element, attribute or comment inside them is dropped. A QuickTime item is kept only if it holds exactly one text value.
+- Copyright fields that cannot be read safely (binary data, a value larger than 4 KB, an XMP packet that is not well-formed XML or declares entities, a value that points outside its block) are not copied: their block is removed as before. A technical error of the module never damages or rejects a file: the original is restored and stored as uploaded, and the error is logged (see *When a file cannot be cleaned*).
 - The other formats (WebM/MKV, MP3, FLAC, Ogg, WAV, AIFF, JPEG 2000, JPEG XL, WMV/WMA, PDF, Office, OpenDocument, SVG) are cleaned in full, as before.
 
 The author name can be personal data. Untick the setting if your platform prefers to remove it as well: the module then cleans files exactly as version 1.0.7 did. The setting applies to files cleaned after it is changed (new uploads and the *Existing files* job); files cleaned before are not changed.
