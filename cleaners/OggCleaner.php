@@ -180,7 +180,10 @@ final class OggCleaner implements CleanerInterface
         if ($vendorAt + 4 + $vendorLength + 4 > strlen($data)) {
             throw new CleanerException('Invalid Ogg comment header.');
         }
-        $clean = substr($data, 0, $vendorAt + 4 + $vendorLength) . "\x00\x00\x00\x00" . ($stream['codec'] === 'vorbis' ? "\x01" : '');
+        // With the copyright setting, the artist, copyright and licence fields stay.
+        $kept = $options->keepCopyright ? CopyrightKeeper::vorbisFields($data, $vendorAt) : [];
+        $comments = substr(CopyrightKeeper::buildVorbis('', $kept), 4);
+        $clean = substr($data, 0, $vendorAt + 4 + $vendorLength) . $comments . ($stream['codec'] === 'vorbis' ? "\x01" : '');
         if (strlen($clean) > strlen($data)) {
             throw new CleanerException('Invalid Ogg comment header.');
         }
@@ -193,7 +196,8 @@ final class OggCleaner implements CleanerInterface
             $fields = (new VorbisCommentReader())->read($data, $vendorAt, ucfirst($stream['codec']));
             unset($fields[ucfirst($stream['codec']) . ':Vendor']);
         }
-        $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, ucfirst($stream['codec']) . ':comments', strlen($data), null, $fields);
+        $removed[] = (new MetadataBlock(MetadataBlock::TYPE_OTHER, ucfirst($stream['codec']) . ':comments', strlen($data), null, $fields))
+            ->withKeptFields(CopyrightKeeper::vorbisFieldNames($kept, ucfirst($stream['codec'])));
         $this->spread($stream['parts'], $clean, $changes, $pages);
     }
 
