@@ -27,6 +27,15 @@ jobs:
       - name: Install Codeception
         run: composer global require --no-interaction codeception/codeception:^5.1 codeception/module-asserts
 
+      - name: Cache the real-world samples
+        uses: actions/cache@v4
+        with:
+          path: tests/codeception/_data/real-world/files
+          key: real-world-${{ hashFiles('tests/codeception/_data/real-world/manifest.json') }}
+
+      - name: Download the real-world samples (checked by SHA-256)
+        run: php tests/bin/fetch-real-samples.php
+
       - name: Run cleaner tests
         working-directory: tests
         run: $(composer global config bin-dir --absolute --quiet)/codecept run cleaners -c codeception.cleaners.yml
