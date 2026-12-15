@@ -54,17 +54,15 @@ final class FileIo
      * loading it in memory. Used to cut tags out of large files.
      *
      * @param list<array{0: int, 1: int}> $ranges offset and length of each kept range
-     * @param string $prefix bytes written before the ranges
      */
-    public static function keepRanges(string $path, array $ranges, string $prefix = ''): void
+    public static function keepRanges(string $path, array $ranges): void
     {
         $in = @fopen($path, 'rb');
         if ($in === false) {
             throw new InternalErrorException('Cannot open file.');
         }
         try {
-            $tmp = self::writeTemp($path, static function ($out) use ($in, $ranges, $prefix): void {
-                self::write($out, $prefix);
+            $tmp = self::writeTemp($path, static function ($out) use ($in, $ranges): void {
                 foreach ($ranges as [$offset, $length]) {
                     self::copyRange($in, $out, $offset, $length);
                 }

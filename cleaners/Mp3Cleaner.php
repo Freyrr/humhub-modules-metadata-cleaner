@@ -23,9 +23,6 @@ final class Mp3Cleaner implements CleanerInterface
     /** At most this many tags are removed at each end. */
     private const MAX_TAGS = 8;
 
-    /** Largest ID3v2 tag read for the copyright frames (cover pictures make tags large). */
-    private const MAX_COPYRIGHT_TAG_BYTES = 16777216;
-
     public function clean(string $path, CleanOptions $options): CleanResult
     {
         $fh = @fopen($path, 'rb');
@@ -34,9 +31,6 @@ final class Mp3Cleaner implements CleanerInterface
         }
         $reader = new Id3Reader();
         $removed = [];
-        $frames = [];
-        $id3Count = 0;
-        $firstTag = null;
         try {
             $size = (int)fstat($fh)['size'];
             $start = 0;
@@ -50,13 +44,6 @@ final class Mp3Cleaner implements CleanerInterface
                     throw new CleanerException('ID3v2 tag longer than the file.');
                 }
                 $removed[] = $this->block('ID3v2', $start, $length, $options, $fh, static fn(string $tag) => $reader->readV2($tag));
-                if ($options->keepCopyright && $length <= self::MAX_COPYRIGHT_TAG_BYTES) {
-                    // The first value found for each frame wins.
-                    $tag = FileIo::readAt($fh, $start, $length);
-                    $firstTag ??= $tag;
-                    $frames += CopyrightKeeper::id3Frames($tag);
-                }
-                $id3Count++;
                 $start += $length;
             }
 
@@ -84,22 +71,8 @@ final class Mp3Cleaner implements CleanerInterface
             fclose($fh);
         }
 
-        $prefix = '';
-        // A FLAC file keeps its copyright in its own Vorbis comments, not in an ID3 tag.
-        if ($options->keepCopyright && !$isFlac && ($built = CopyrightKeeper::buildId3($frames)) !== null) {
-            if ($id3Count === 1 && $firstTag === $built && count($removed) === 1) {
-                // Only the kept frames, written by this module: nothing to change.
-                $removed = [];
-            } else {
-                $prefix = $built;
-                $names = CopyrightKeeper::id3FieldNames($frames);
-                for ($i = 0; $i < $id3Count; $i++) {
-                    CopyrightKeeper::markKept($removed, $i, $names);
-                }
-            }
-        }
         if ($removed !== []) {
-            FileIo::keepRanges($path, [[$start, $end - $start]], $prefix);
+            FileIo::keepRanges($path, [[$start, $end - $start]]);
         }
         if ($isFlac) {
             $flac = (new FlacCleaner())->clean($path, $options);

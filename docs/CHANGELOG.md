@@ -5,7 +5,6 @@ Changelog
 -------------------------
 - Fix: With *Keep the copyright information* on, MOV files keep the copyright fields of their XMP packet (`udta/XMP_` atom), and MP4/MOV files keep the author item (`auth`) of their `ilst` list. Found by testing the 1.0.8 release with files uploaded through HumHub.
 - Fix: HEIC photos from Samsung phones kept the Samsung trailer, a top-level `sefd` box with the capture time in UTC and the mobile country code (MCC) of the network; it is now emptied like the motion-photo video.
-- Enh: *Keep the copyright information* also covers music, as 17 U.S.C. §1202 protects it like photos: MP3 files keep the ID3v2 artist, album artist, copyright and lyricist, FLAC, Ogg Vorbis and Opus files the `ARTIST`, `COPYRIGHT` and `LICENSE` comments (Creative Commons music requires the attribution). Unticked, audio files are cleaned as before.
 - Chg: New tests with real photos, videos and audio files from phones, cameras, drones and editors (metadata-extractor image database, not in the Marketplace package): `RealFilesTest` (14 files, copyright setting on and off, downloaded at test time) and `RealWorldSamplesTest` (44 files, downloaded by `tests/bin/fetch-real-samples.php` and checked by SHA-256).
 
 1.0.8 (December 15, 2026)

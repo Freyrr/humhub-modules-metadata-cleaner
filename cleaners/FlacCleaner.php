@@ -26,9 +26,6 @@ final class FlacCleaner implements CleanerInterface
 
     private const MAX_BLOCKS = 1000;
 
-    /** Largest Vorbis comment block read for the copyright fields. */
-    private const MAX_COPYRIGHT_BLOCK_BYTES = 16777216;
-
     public function clean(string $path, CleanOptions $options): CleanResult
     {
         $fh = @fopen($path, 'rb');
@@ -71,14 +68,6 @@ final class FlacCleaner implements CleanerInterface
             if ($type === 127 || ($i === 0 && $type !== 0) || $p + 4 + $length > $size) {
                 throw new CleanerException('Invalid FLAC metadata block.');
             }
-            if ($type === 4 && $options->keepCopyright && $length <= self::MAX_COPYRIGHT_BLOCK_BYTES
-                && ($kept = self::keepCopyright(FileIo::readAt($fh, $p + 4, $length), $p, $last, $patches, $removed, $options)) !== null) {
-                $p += 4 + $length;
-                if ($last) {
-                    return [$patches, $removed];
-                }
-                continue;
-            }
             if (isset(self::REMOVE[$type])) {
                 $fields = [];
                 if ($type === 4 && $options->collectPayloads && $length <= $options->maxPayloadBytes) {
@@ -97,46 +86,5 @@ final class FlacCleaner implements CleanerInterface
         }
 
         throw new CleanerException('Too many FLAC metadata blocks.');
-    }
-
-    /**
-     * Keeps the copyright fields of a Vorbis comment block: the block is
-     * rewritten in place with only those fields (and no vendor string), and
-     * the rest of its space becomes a padding block, so nothing moves.
-     * Returns null when there is nothing to keep or no room for the padding
-     * header: the block is then removed as usual.
-     *
-     * @param array<int, string|int> $patches
-     * @param MetadataBlock[] $removed
-     */
-    private static function keepCopyright(string $body, int $at, bool $last, array &$patches, array &$removed, CleanOptions $options): ?bool
-    {
-        $fields = CopyrightKeeper::vorbisFields($body, 0);
-        if ($fields === []) {
-            return null;
-        }
-        $kept = CopyrightKeeper::buildVorbis('', $fields);
-        if ($kept === $body) {
-            return true;
-        }
-        $rest = strlen($body) - strlen($kept);
-        if ($rest !== 0 && $rest < 4) {
-            return null;
-        }
-        $patches[$at] = chr(($last && $rest === 0 ? 0x80 : 0) | 4) . substr(pack('N', strlen($kept)), 1) . $kept;
-        if ($rest > 0) {
-            $patches[$at + 4 + strlen($kept)] = chr(($last ? 0x80 : 0) | self::BLOCK_PADDING) . substr(pack('N', $rest - 4), 1);
-            if ($rest > 4) {
-                $patches[$at + 8 + strlen($kept)] = $rest - 4;
-            }
-        }
-        $fieldsLog = [];
-        if ($options->collectPayloads && strlen($body) <= $options->maxPayloadBytes) {
-            $fieldsLog = (new VorbisCommentReader())->read($body, 0);
-        }
-        $removed[] = (new MetadataBlock(MetadataBlock::TYPE_OTHER, 'FLAC:VORBIS_COMMENT', strlen($body), null, $fieldsLog))
-            ->withKeptFields(CopyrightKeeper::vorbisFieldNames($fields, 'FLAC'));
-
-        return true;
     }
 }

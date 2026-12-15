@@ -66,7 +66,6 @@ The US copyright law forbids removing or altering *copyright management informat
 - **EXIF:** `Artist`, `Copyright` (and `Orientation` when *Keep the photo orientation tag* is on).
 - **IPTC:** `By-line`, `Credit`, `CopyrightNotice` (and the character set of the record, so that accented names stay readable).
 - **XMP:** `dc:creator`, `dc:rights` (in every language), every `xmpRights` property (`Marked`, `WebStatement`, `UsageTerms`, `Owner`, `Certificate`), `photoshop:Credit`, `tiff:Artist`, `tiff:Copyright` and the PLUS `CopyrightOwner` and `ImageCreator` properties. The creator's and licensor's contact details (`Iptc4xmpCore:CreatorContactInfo`, PLUS `Licensor`: e-mail, address, phone) are removed.
-- **Audio:** in MP3 files the ID3v2 artist (`TPE1`), album artist (`TPE2`), copyright (`TCOP`) and lyricist (`TEXT`) frames; in FLAC, Ogg Vorbis and Opus files the `ARTIST`, `COPYRIGHT` and `LICENSE` comments. The ID3v1, APEv2 and Lyrics3 tags at the end of MP3 files are still removed (ID3v2 holds the same fields).
 - **QuickTime/MP4:** the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes, the copyright, artist and author items of the iTunes-style `ilst` lists (`cprt`, `©ART`, `auth`), the copyright properties of the XMP packet (the `uuid` XMP box of MP4 files and the `udta/XMP_` atom of MOV files), and the `copyright`, `author` and `artist` metadata keys written by Apple devices and ffmpeg (`com.apple.quicktime.copyright`...).
 
 | Type | Where the kept fields are written |
@@ -78,9 +77,6 @@ The US copyright law forbids removing or altering *copyright management informat
 | TIFF, RAW (DNG, CR2, NEF...) | the `Artist` and `Copyright` tags stay; the XMP and IPTC tags are replaced by new values holding only the kept fields |
 | HEIC/HEIF/AVIF | the EXIF and XMP items are rewritten in place, padded to the same size (an item stored in several pieces, or one whose new content would not fit, is removed as before) |
 | MP4/MOV/3GP, M4A | the `udta`, `meta` and XMP boxes are rewritten in place with only the kept items; the rest of their space becomes a zero-filled `free` box, so no offset changes |
-| MP3 | one new, minimal ID3v2.4 tag at the start of the file (UTF-8) |
-| FLAC | the Vorbis comment block is rewritten in place with only the kept fields; the rest of its space becomes a padding block (a block too small for that is removed as before) |
-| Ogg Vorbis, Opus | the comment header keeps its encoder name and only the kept fields, zero-padded to the same size |
 
 How it works:
 
@@ -90,7 +86,7 @@ How it works:
 - The log does not list the kept fields among the removed ones.
 - Only plain text is kept: each value must be readable text (UTF-8, or Latin-1 in EXIF, IPTC and PNG `tEXt`) of at most 4 KB, without control characters. XMP values are rebuilt as text or as simple lists of text (`rdf:Seq`, `rdf:Bag`, `rdf:Alt`, PLUS structures with text fields); any other element, attribute or comment inside them is dropped. A QuickTime item is kept only if it holds exactly one text value.
 - Copyright fields that cannot be read safely (binary data, a value larger than 4 KB, an XMP packet that is not well-formed XML or declares entities, a value that points outside its block) are not copied: their block is removed as before. A technical error of the module never damages or rejects a file: the original is restored and stored as uploaded, and the error is logged (see *When a file cannot be cleaned*).
-- The other formats (WebM/MKV, FLAC inside Ogg, WAV, AIFF, JPEG 2000, JPEG XL, WMV/WMA, PDF, Office, OpenDocument, SVG) are cleaned in full, as before.
+- The other formats (WebM/MKV, MP3, FLAC, Ogg, WAV, AIFF, JPEG 2000, JPEG XL, WMV/WMA, PDF, Office, OpenDocument, SVG) are cleaned in full, as before.
 
 The author name can be personal data. Untick the setting if your platform prefers to remove it as well: the module then cleans files exactly as version 1.0.7 did. The setting applies to files cleaned after it is changed (new uploads and the *Existing files* job); files cleaned before are not changed.
 
