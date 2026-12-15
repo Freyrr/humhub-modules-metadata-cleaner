@@ -1,0 +1,395 @@
+<?php
+
+/**
+ * @license AGPL-3.0-or-later
+ */
+
+namespace humhub\modules\metadataCleaner\cleaners;
+
+use DOMDocument;
+use DOMElement;
+
+/**
+ * Picks the copyright management information (author, copyright notice,
+ * credit, usage terms) out of EXIF, IPTC and XMP blocks and builds new,
+ * minimal blocks that hold only those fields.
+ *
+ * It lets the cleaners keep that information, as 17 U.S.C. §1202 (DMCA)
+ * forbids removing it, while everything else (GPS, device, dates, editing
+ * history...) is still removed.
+ *
+ * Kept fields:
+ * - EXIF: Artist, Copyright (and Orientation when the cleaner asks for it);
+ * - IPTC: By-line, Credit, CopyrightNotice (and the coded character set);
+ * - XMP: dc:creator, dc:rights, every xmpRights property, photoshop:Credit.
+ *
+ * The built blocks are deterministic: building again from a built block
+ * gives the same bytes, so a file cleaned once is not changed again.
+ */
+final class CopyrightKeeper
+{
+    public const TAG_ARTIST = 0x013B;
+    public const TAG_COPYRIGHT = 0x8298;
+
+    /** EXIF tags kept, with their name in the log. */
+    public const EXIF_TAGS = [self::TAG_ARTIST => 'Artist', self::TAG_COPYRIGHT => 'Copyright'];
+
+    /** IPTC IIM datasets of record 2 kept, with their name in the log. */
+    public const IPTC_DATASETS = [80 => 'By-line', 110 => 'Credit', 116 => 'CopyrightNotice'];
+
+    /** XMP properties kept: namespace => local names, or null for every property of the namespace. */
+    public const XMP_PROPERTIES = [
+        'http://purl.org/dc/elements/1.1/' => ['creator', 'rights'],
+        'http://ns.adobe.com/xap/1.0/rights/' => null,
+        'http://ns.adobe.com/photoshop/1.0/' => ['Credit'],
+    ];
+
+    private const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+    private const PHOTOSHOP_ID = "Photoshop 3.0\x00";
+    private const MAX_VALUE_BYTES = 65536;
+    private const MAX_XMP_BYTES = 4194304;
+
+    /**
+     * Marks fields of a removed block as written back into the file, so the log does not list them as removed.
+     *
+     * @param MetadataBlock[] $removed
+     * @param string[] $fields
+     */
+    public static function markKept(array &$removed, ?int $index, array $fields): void
+    {
+        if ($index !== null && isset($removed[$index]) && $fields !== []) {
+            $removed[$index] = $removed[$index]->withKeptFields(array_values(array_unique(array_merge($removed[$index]->keptFields, $fields))));
+        }
+    }
+
+    // ---------------------------------------------------------------- EXIF
+
+    /**
+     * Copyright tags of IFD0 of a TIFF block: tag => ASCII value including
+     * its final NUL. Values that are not ASCII strings are ignored.
+     *
+     * @return array<int, string>
+     */
+    public static function exifTags(string $tiff): array
+    {
+        $ifd = TiffHeader::readIfd0($tiff);
+        if ($ifd === null) {
+            return [];
+        }
+        $u32 = $ifd['order'] === 'II' ? 'V' : 'N';
+        $tags = [];
+        foreach (array_keys(self::EXIF_TAGS) as $tag) {
+            $entry = $ifd['tags'][$tag] ?? null;
+            if ($entry === null || $entry['type'] !== 2 || $entry['count'] < 2 || $entry['count'] > self::MAX_VALUE_BYTES) {
+                continue;
+            }
+            if ($entry['count'] <= 4) {
+                $value = substr($entry['value'], 0, $entry['count']);
+            } else {
+                $offset = unpack($u32, $entry['value'])[1];
+                if ($offset + $entry['count'] > strlen($tiff)) {
+                    continue;
+                }
+                $value = substr($tiff, $offset, $entry['count']);
+            }
+            if (!str_ends_with($value, "\x00")) {
+                $value .= "\x00";
+            }
+            if (trim($value, "\x00 ") !== '') {
+                $tags[$tag] = $value;
+            }
+        }
+
+        return $tags;
+    }
+
+    /**
+     * A big-endian TIFF block with a single IFD holding the given tags, or
+     * null when there is nothing to write.
+     *
+     * @param int|null $orientation Orientation value, written only when not null
+     * @param array<int, string> $tags copyright tags as returned by exifTags()
+     */
+    public static function buildExif(?int $orientation, array $tags): ?string
+    {
+        $entries = [];
+        if ($orientation !== null) {
+            $entries[TiffHeader::TAG_ORIENTATION] = [3, 1, pack('n', $orientation) . "\x00\x00"];
+        }
+        foreach ($tags as $tag => $value) {
+            $entries[$tag] = [2, strlen($value), $value];
+        }
+        if ($entries === []) {
+            return null;
+        }
+        ksort($entries);
+
+        $dataOffset = 8 + 2 + 12 * count($entries) + 4;
+        $ifd = pack('n', count($entries));
+        $data = '';
+        foreach ($entries as $tag => [$type, $count, $value]) {
+            if (strlen($value) <= 4) {
+                $ifd .= pack('nnN', $tag, $type, $count) . str_pad($value, 4, "\x00");
+                continue;
+            }
+            $ifd .= pack('nnN', $tag, $type, $count) . pack('N', $dataOffset + strlen($data));
+            $data .= $value . (strlen($value) % 2 === 1 ? "\x00" : '');
+        }
+
+        return "MM\x00\x2A" . pack('N', 8) . $ifd . pack('N', 0) . $data;
+    }
+
+    /**
+     * True when a TIFF block holds nothing but what the cleaners write
+     * themselves when keeping the copyright: it can stay as it is.
+     */
+    public static function isOwnExif(string $tiff, bool $keepOrientation): bool
+    {
+        $orientation = $keepOrientation ? TiffHeader::orientation($tiff) : null;
+        $expected = self::buildExif($orientation !== 1 ? $orientation : null, self::exifTags($tiff));
+
+        return $expected !== null && $expected === $tiff;
+    }
+
+    /**
+     * Names of the fields of a built EXIF block, as the EXIF reader writes them in the log.
+     *
+     * @param array<int, string> $tags
+     * @return string[]
+     */
+    public static function exifFieldNames(bool $orientation, array $tags): array
+    {
+        $names = $orientation ? [TiffHeader::ORIENTATION_FIELD] : [];
+        foreach (array_keys($tags) as $tag) {
+            $names[] = 'EXIF:IFD0:' . self::EXIF_TAGS[$tag];
+        }
+
+        return $names;
+    }
+
+    // ---------------------------------------------------------------- IPTC
+
+    /**
+     * Raw IIM datasets worth keeping, from a Photoshop resource block or raw IIM.
+     *
+     * @return array{charset: string, datasets: list<array{0: int, 1: string}>}
+     *     charset = raw 1:90 dataset or ''; datasets = [dataset number, raw dataset bytes]
+     */
+    public static function iptcDatasets(string $payload): array
+    {
+        $iim = str_starts_with($payload, self::PHOTOSHOP_ID)
+            ? self::findIimResource(substr($payload, strlen(self::PHOTOSHOP_ID)))
+            : $payload;
+        $found = ['charset' => '', 'datasets' => []];
+        if ($iim === null) {
+            return $found;
+        }
+        $len = strlen($iim);
+        $p = 0;
+        while ($p + 5 <= $len && $iim[$p] === "\x1C") {
+            $record = ord($iim[$p + 1]);
+            $dataset = ord($iim[$p + 2]);
+            $size = unpack('n', $iim, $p + 3)[1];
+            if ($size & 0x8000 || $p + 5 + $size > $len) {
+                break;
+            }
+            $raw = substr($iim, $p, 5 + $size);
+            if ($record === 1 && $dataset === 90) {
+                $found['charset'] = $raw;
+            } elseif ($record === 2 && isset(self::IPTC_DATASETS[$dataset]) && trim(substr($raw, 5)) !== '') {
+                $found['datasets'][] = [$dataset, $raw];
+            }
+            $p += 5 + $size;
+        }
+        if ($found['datasets'] === []) {
+            $found['charset'] = '';
+        }
+
+        return $found;
+    }
+
+    /**
+     * Raw IIM data holding only the kept datasets, or null when there are none.
+     *
+     * @param array{charset: string, datasets: list<array{0: int, 1: string}>} $found
+     */
+    public static function buildIim(array $found): ?string
+    {
+        if ($found['datasets'] === []) {
+            return null;
+        }
+
+        return $found['charset'] . "\x1C\x02\x00\x00\x02\x00\x04" . implode('', array_column($found['datasets'], 1));
+    }
+
+    /**
+     * A Photoshop image resource block ("Photoshop 3.0" + one 8BIM 0x0404
+     * IPTC resource) holding only the kept datasets, or null when there are none.
+     *
+     * @param array{charset: string, datasets: list<array{0: int, 1: string}>} $found
+     */
+    public static function buildIptcResource(array $found): ?string
+    {
+        $iim = self::buildIim($found);
+        if ($iim === null) {
+            return null;
+        }
+
+        return self::PHOTOSHOP_ID . '8BIM' . pack('n', 0x0404) . "\x00\x00" . pack('N', strlen($iim))
+            . $iim . (strlen($iim) % 2 === 1 ? "\x00" : '');
+    }
+
+    /**
+     * @param array{charset: string, datasets: list<array{0: int, 1: string}>} $found
+     * @return string[]
+     */
+    public static function iptcFieldNames(array $found): array
+    {
+        $names = [];
+        foreach ($found['datasets'] as [$dataset]) {
+            $names[] = 'IPTC:' . self::IPTC_DATASETS[$dataset];
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    private static function findIimResource(string $irb): ?string
+    {
+        $len = strlen($irb);
+        $p = 0;
+        while ($p + 12 <= $len && substr($irb, $p, 4) === '8BIM') {
+            $id = unpack('n', $irb, $p + 4)[1];
+            $nameLen = ord($irb[$p + 6]);
+            $p += 7 + $nameLen + (($nameLen + 1) % 2);
+            if ($p + 4 > $len) {
+                return null;
+            }
+            $size = unpack('N', $irb, $p)[1];
+            $p += 4;
+            if ($p + $size > $len) {
+                return null;
+            }
+            if ($id === 0x0404) {
+                return substr($irb, $p, $size);
+            }
+            $p += $size + ($size % 2);
+        }
+
+        return null;
+    }
+
+    // ----------------------------------------------------------------- XMP
+
+    /**
+     * A new XMP packet holding only the copyright properties of the given
+     * packet, with the names of those properties for the log, or null when
+     * the packet has none (or cannot be read safely).
+     *
+     * @param int $size exact size of the packet in bytes, reached with
+     *     whitespace padding as the XMP specification allows; 0 for no padding.
+     *     When the packet does not fit, null is returned.
+     * @return array{0: string, 1: string[]}|null
+     */
+    public static function buildXmp(string $packet, int $size = 0): ?array
+    {
+        if (strlen($packet) > self::MAX_XMP_BYTES) {
+            return null;
+        }
+        $start = strpos($packet, '<');
+        if ($start === false) {
+            return null;
+        }
+        $xml = substr($packet, $start);
+        $end = strrpos($xml, '>');
+        $xml = $end === false ? $xml : substr($xml, 0, $end + 1);
+        // A DOCTYPE could declare entities: such packets are never copied.
+        if (stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
+            return null;
+        }
+
+        $source = new DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $ok = $source->loadXML($xml, LIBXML_NONET | LIBXML_NOBLANKS);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
+        if (!$ok || $source->doctype !== null) {
+            return null;
+        }
+
+        $doc = new DOMDocument('1.0', 'UTF-8');
+        $meta = $doc->createElementNS('adobe:ns:meta/', 'x:xmpmeta');
+        $doc->appendChild($meta);
+        $rdf = $doc->createElementNS(self::RDF_NS, 'rdf:RDF');
+        $meta->appendChild($rdf);
+        $description = $doc->createElementNS(self::RDF_NS, 'rdf:Description');
+        $description->setAttributeNS(self::RDF_NS, 'rdf:about', '');
+        $rdf->appendChild($description);
+
+        $names = [];
+        foreach ($source->getElementsByTagNameNS(self::RDF_NS, 'Description') as $sourceDescription) {
+            /** @var DOMElement $sourceDescription */
+            foreach ($sourceDescription->attributes as $attr) {
+                if (self::keeps($attr->namespaceURI, $attr->localName) && !isset($names['XMP:' . $attr->nodeName])) {
+                    self::declare($description, $attr->prefix, $attr->namespaceURI);
+                    $description->setAttributeNS($attr->namespaceURI, $attr->nodeName, $attr->value);
+                    $names['XMP:' . $attr->nodeName] = true;
+                }
+            }
+            foreach ($sourceDescription->childNodes as $child) {
+                if ($child instanceof DOMElement && self::keeps($child->namespaceURI, $child->localName)
+                    && !isset($names['XMP:' . $child->nodeName])) {
+                    self::declare($description, $child->prefix, $child->namespaceURI);
+                    $description->appendChild($doc->importNode($child, true));
+                    $names['XMP:' . $child->nodeName] = true;
+                }
+            }
+        }
+        if ($names === []) {
+            return null;
+        }
+
+        $head = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n";
+        $tail = "\n<?xpacket end=\"w\"?>";
+        $body = $doc->saveXML($meta);
+        $built = $head . $body . $tail;
+        if ($size > 0) {
+            $missing = $size - strlen($built);
+            if ($missing < 0) {
+                return null;
+            }
+            $padding = '';
+            while (strlen($padding) < $missing) {
+                $padding .= str_repeat(' ', min(99, $missing - strlen($padding) - 1)) . "\n";
+            }
+            $built = $head . $body . "\n" . substr($padding, 0, $missing) . substr($tail, 1);
+            if (strlen($built) !== $size) {
+                return null;
+            }
+        }
+
+        return [$built, array_keys($names)];
+    }
+
+    /**
+     * Declares the namespace of a kept property once, on rdf:Description.
+     */
+    private static function declare(DOMElement $description, ?string $prefix, string $namespace): void
+    {
+        if ($prefix !== null && $prefix !== '' && $prefix !== 'rdf' && !$description->hasAttribute('xmlns:' . $prefix)) {
+            $description->setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:' . $prefix, $namespace);
+        }
+    }
+
+    private static function keeps(?string $namespace, ?string $localName): bool
+    {
+        if ($namespace === null || !array_key_exists($namespace, self::XMP_PROPERTIES)) {
+            return false;
+        }
+        $names = self::XMP_PROPERTIES[$namespace];
+
+        return $names === null || in_array($localName, $names, true);
+    }
+}

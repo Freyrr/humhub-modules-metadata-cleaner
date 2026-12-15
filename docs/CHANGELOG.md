@@ -1,6 +1,10 @@
 Changelog
 =========
 
+1.0.8 (December 15, 2026)
+-------------------------
+- Enh: New setting *Keep the copyright information (DMCA compliance)*, on by default: the author, copyright notice, credit and usage terms (EXIF `Artist`/`Copyright`, IPTC `By-line`/`Credit`/`CopyrightNotice`, XMP `dc:creator`/`dc:rights`/`xmpRights`/`photoshop:Credit`, MP4/MOV copyright and author atoms) of JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV files are kept, as 17 U.S.C. §1202 requires; everything else is still removed. Unticked, the module works as before.
+
 1.0.7 (December 13, 2026)
 -------------------------
 - Fix: The check for a stored file replaced during cleaning no longer calls `fileSize()` on storage managers that do not provide it (it is not part of `StorageManagerInterface`); the hash check alone decides there.

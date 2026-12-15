@@ -20,6 +20,7 @@ use yii\helpers\Url;
  * - logRetentionDays: days a log row is kept
  * - statsRetentionMonths: months of statistics buckets are kept
  * - keepOrientation: keep the EXIF Orientation tag
+ * - keepCopyright: keep the copyright information (DMCA §1202), on by default
  * - onError: one of the ON_ERROR_* constants
  * - formats: comma-separated FormatDetector::FORMAT_* values to clean (default: all)
  */
@@ -60,6 +61,15 @@ class Module extends \humhub\components\Module
         return (bool)$this->settings->get('keepOrientation', true);
     }
 
+    /**
+     * Whether the copyright information (author, copyright notice, credit,
+     * usage terms) is kept, see CopyrightKeeper. On by default.
+     */
+    public function getKeepCopyright(): bool
+    {
+        return (bool)$this->settings->get('keepCopyright', true);
+    }
+
     public function getOnError(): string
     {
         return $this->settings->get('onError', self::ON_ERROR_PASS) === self::ON_ERROR_REJECT
@@ -88,6 +98,7 @@ class Module extends \humhub\components\Module
                 keepOrientation: $this->getKeepOrientation(),
                 collectPayloads: $this->getLogMode() !== self::LOG_OFF,
                 maxMemoryFileBytes: $this->getMaxMemoryFileBytes(),
+                keepCopyright: $this->getKeepCopyright(),
             ),
             $this->getEnabledFormats(),
         ]);

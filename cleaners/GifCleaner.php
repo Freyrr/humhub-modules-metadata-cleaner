@@ -44,6 +44,8 @@ final class GifCleaner implements CleanerInterface
         $out = [substr($data, 0, $pos)];
         $removed = [];
         $ended = false;
+        /** @var array{0: array{0: string, 1: string[]}, 1: int, 2: int}|false|null $xmp kept XMP packet, index in $removed, position in $out */
+        $xmp = null;
 
         while ($pos < $len) {
             $introducer = $data[$pos];
@@ -84,6 +86,16 @@ final class GifCleaner implements CleanerInterface
                     continue;
                 }
                 $isXmp = $appId === 'XMP DataXMP';
+                if ($isXmp && $options->keepCopyright && $xmp === null
+                    && ($built = CopyrightKeeper::buildXmp(substr($block, 14, max(0, strlen($block) - 14 - 258)))) !== null) {
+                    if (self::xmpExtension($built[0]) === $block) {
+                        // Holds nothing but the copyright information (written by this module).
+                        $out[] = $block;
+                        $xmp = false;
+                        continue;
+                    }
+                    $xmp = [$built, count($removed), count($out)];
+                }
                 $removed[] = new MetadataBlock(
                     $isXmp ? MetadataBlock::TYPE_XMP : MetadataBlock::TYPE_OTHER,
                     'Application:' . rtrim($appId, "\x00"),
@@ -112,8 +124,27 @@ final class GifCleaner implements CleanerInterface
         if ($removed === []) {
             return [$data, []];
         }
+        if (is_array($xmp)) {
+            [[$packet, $fields], $index, $at] = $xmp;
+            array_splice($out, $at, 0, [self::xmpExtension($packet)]);
+            CopyrightKeeper::markKept($removed, $index, $fields);
+        }
 
         return [implode('', $out), $removed];
+    }
+
+    /**
+     * An XMP application extension: the packet stored raw, followed by the
+     * 258-byte "magic trailer" that lets GIF readers skip it as sub-blocks.
+     */
+    private static function xmpExtension(string $packet): string
+    {
+        $trailer = "\x01";
+        for ($i = 0xFF; $i >= 0; $i--) {
+            $trailer .= chr($i);
+        }
+
+        return "\x21\xFF\x0B" . 'XMP DataXMP' . $packet . $trailer . "\x00";
     }
 
     /**

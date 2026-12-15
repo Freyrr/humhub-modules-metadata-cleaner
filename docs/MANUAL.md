@@ -22,6 +22,7 @@ When such a file is shared in a social network, every member who can download it
 | Keep log entries for (days) | 30 | Older entries are deleted by the daily cron job. |
 | Keep statistics for (months) | 3 | Monthly statistics buckets older than this are deleted by the daily cron job. The two retention settings are grouped under *Data retention rules* in the form. |
 | Keep the photo orientation tag | yes | Keeps only the EXIF Orientation tag, so phone photos are not shown rotated. |
+| Keep the copyright information (DMCA compliance) | yes | Keeps the author, copyright notice, credit and usage terms of photos and videos (see [Copyright information](#copyright-information-dmca)) and removes everything else. Untick it to remove them too, as in version 1.0.7 and earlier. |
 | When a file cannot be cleaned | Accept the file unchanged | Or *Reject the file*: the upload fails with a message to the user. Only files the module recognises but cannot clean (damaged, unsupported structure, too large) are rejected; an error of the module or the server never rejects a file, which is then stored as uploaded: the user gets a warning that the metadata could not be removed, and the error is written to the HumHub log (*Administration > Information > Logging*). Applies to new uploads only: when the content of an existing file is replaced (a new version, a save from an online editor, the REST API...) or cleaned by the *Existing files* job, the file is never rejected or deleted; its content is kept unchanged and the error is logged. |
 
 ## What is removed
@@ -54,6 +55,24 @@ Files of any other type are not changed. See [What the module does not cover](#w
 
 > **Note — very large files:** the cleaners of JPEG, PNG, WebP, GIF, TIFF/RAW, WAV, AVI, AIFF, PDF and SVG work on a copy of the file in memory, so these types cannot be cleaned above a size limit of **64 MB or the "Maximum upload file size" configured in HumHub file settings, whichever is smaller**. Larger files are then passed on unchanged (or rejected, depending on the *When a file cannot be cleaned* setting) and the error is logged. Streaming formats (MP4/MOV, WebM/MKV, ASF/WMV, MP3, M4A, FLAC, Ogg, HEIC/HEIF) have no size limit; Office and OpenDocument files are also rebuilt without loading them in memory, up to 512 MB.
 
+## Copyright information (DMCA)
+
+The US copyright law forbids removing or altering *copyright management information* (17 U.S.C. §1202, part of the DMCA): the name of the author and of the copyright owner, the copyright notice and the terms of use attached to a work. With *Keep the copyright information* on (the default), the module keeps these fields and still removes everything else: GPS position, device, serial numbers, dates, editing history, thumbnails...
+
+| Type | Kept fields |
+|---|---|
+| JPEG | EXIF `Artist` and `Copyright`; IPTC `By-line`, `Credit` and `CopyrightNotice`; XMP `dc:creator`, `dc:rights`, every `xmpRights` property (`Marked`, `WebStatement`, `UsageTerms`, `Owner`, `Certificate`) and `photoshop:Credit` |
+| PNG | the same EXIF and XMP fields, and the standard `Copyright` and `Author` text chunks |
+| WebP | the same EXIF and XMP fields (extended WebP files only: simple files without a VP8X header cannot hold metadata) |
+| GIF | the same XMP fields |
+| TIFF, RAW (DNG, CR2, NEF...) | the `Artist` and `Copyright` tags, and the same IPTC and XMP fields |
+| HEIC/HEIF/AVIF | the same EXIF and XMP fields, rewritten in place in their item (an item stored in several pieces is removed as before) |
+| MP4/MOV/3GP, M4A | the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes |
+
+The kept fields are written in new, minimal metadata blocks: the original blocks, with all their other fields, are removed. The log does not list the kept fields among the removed ones. The other formats (WebM/MKV, audio, JPEG 2000, JPEG XL, WMV, PDF, Office, OpenDocument, SVG) are cleaned in full, as before.
+
+The author name can be personal data. Untick the setting if your platform prefers to remove it as well; the module then behaves exactly as in version 1.0.7 and earlier.
+
 ## What the module does not cover
 
 The module removes the metadata stored in the file formats listed above. It does not, and cannot, make every upload anonymous. In particular:
@@ -64,7 +83,7 @@ The module removes the metadata stored in the file formats listed above. It does
 - **Other file types.** Camera RAW formats that are not based on TIFF (CR3, RAF, X3F...), legacy Office files (DOC, XLS, PPT), RTF, EPUB, flat OpenDocument XML files, compressed SVG (SVGZ), Photoshop files (PSD, PSB: recognised, but not cleaned yet), JPEG XL files without a container (bare codestream: they hold no metadata), archives (ZIP, RAR, 7z) and their contents are stored unchanged.
 - **Files that cannot be cleaned safely.** Encrypted PDF files, PDF streams with unusual compression, ZIP64 or encrypted Office files, SVG files with entity declarations, files with abnormally deep nesting (more than 32 levels of boxes or chunks in MP4/MOV, AVI/WAV, JPEG 2000 and WMV files) and damaged files are passed on unchanged (or rejected, depending on the settings), and the error is logged.
 - **Digitally signed documents.** Signed PDF files (including document timestamps) and signed Office and OpenDocument files are stored unchanged, because any change would invalidate the signature. Their metadata is kept, they are never rejected, and the log and statistics show them as *Signed, not modified*. The settings page says so under the file types.
-- **Technical data that is kept on purpose,** because the file needs it: the EXIF orientation tag (optional), colour profiles, the camera model name that DNG files require (`UniqueCameraModel`), the encoder name inside Ogg and AAC audio streams, and the empty application fields that Matroska requires.
+- **Technical data that is kept on purpose,** because the file needs it: the EXIF orientation tag (optional), the copyright information (optional, see [Copyright information](#copyright-information-dmca)), colour profiles, the camera model name that DNG files require (`UniqueCameraModel`), the encoder name inside Ogg and AAC audio streams, and the empty application fields that Matroska requires.
 - **External resources in SVG files.** References to images, fonts and stylesheets on other servers (`<image href="https://...">`, external `<use>`, CSS `url(...)`) are part of the drawing and are kept. Opened on its own, such an SVG makes the viewer's browser contact those servers, which then learn the viewer's IP address and the time, like a tracking pixel. HumHub serves uploaded SVG files as downloads and browsers do not load external resources of SVG images shown in a page, so this concerns SVG files opened directly after downloading them. Scripts, event handlers and stylesheet processing instructions (`<?xml-stylesheet?>`) are always removed.
 - **Images stored outside the file library**, such as profile and space images, are not processed.
 - **Files uploaded before the module was enabled** are not cleaned automatically: run the *Existing files* job (see [Cleaning existing files](#cleaning-existing-files)) to clean them.
