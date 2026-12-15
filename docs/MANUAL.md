@@ -80,7 +80,7 @@ The US copyright law forbids removing or altering *copyright management informat
 
 How it works:
 
-- The original metadata blocks, with all their other fields, are removed, and the kept fields are written in new, minimal blocks. When a file holds several blocks of the same type (for example a block written by this module and one added later by an editor), their copyright fields are merged into **one** block of each type: the first value found for a field wins.
+- The original metadata blocks, with all their other fields, are removed, and the kept fields are written in new, minimal blocks. When a file holds several blocks of the same type (for example a block written by this module and one added later by an editor), their copyright fields are merged into **one** block of each type: the first value found for a field wins. IPTC fields are merged only from blocks that use the same character set, so that accented names are never shown wrongly; the log lists, for each removed block, only the kept fields that block held.
 - In JPEG files, only the main XMP packet is read: the copyright fields of the *extended* XMP segments (used for very large packets) are not kept; those segments are removed as before.
 - A file that already holds only the kept fields (for example a file cleaned before) is not changed again.
 - The log does not list the kept fields among the removed ones.

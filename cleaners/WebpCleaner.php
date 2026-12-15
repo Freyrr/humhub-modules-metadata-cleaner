@@ -150,7 +150,7 @@ final class WebpCleaner implements CleanerInterface
             }
             if ($chunk !== null) {
                 foreach ($copyright->sources($type) as $source) {
-                    CopyrightKeeper::markKept($removed, $source['index'], $fields[$type]);
+                    CopyrightKeeper::markKept($removed, $source['index'], array_values(array_intersect($fields[$type], $source['fields'])));
                 }
                 $append[] = [substr($chunk, 0, 4), $chunk];
             }

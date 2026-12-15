@@ -23,7 +23,7 @@ final class CopyrightCollector
     public const XMP = 'xmp';
     public const IPTC = 'iptc';
 
-    /** @var array<string, list<array{raw: string, index: int, slot: int}>> */
+    /** @var array<string, list<array{raw: string, index: int, slot: int, fields: string[]}>> */
     private array $sources = [self::EXIF => [], self::XMP => [], self::IPTC => []];
 
     private ?int $orientation = null;
@@ -46,17 +46,21 @@ final class CopyrightCollector
      */
     public function addExif(string $tiff, string $raw, int $index, int $slot): void
     {
-        $this->sources[self::EXIF][] = ['raw' => $raw, 'index' => $index, 'slot' => $slot];
+        $orientation = $this->keepOrientation ? TiffHeader::orientation($tiff) : null;
+        $tags = CopyrightKeeper::exifTags($tiff);
+        $this->sources[self::EXIF][] = ['raw' => $raw, 'index' => $index, 'slot' => $slot,
+            'fields' => CopyrightKeeper::exifFieldNames($orientation !== null && $orientation !== 1, $tags)];
         if ($this->keepOrientation && $this->orientation === null) {
-            $this->orientation = TiffHeader::orientation($tiff);
+            $this->orientation = $orientation;
         }
         // The first value found for each tag wins.
-        $this->tags += CopyrightKeeper::exifTags($tiff);
+        $this->tags += $tags;
     }
 
     public function addXmp(string $packet, string $raw, int $index, int $slot): void
     {
-        $this->sources[self::XMP][] = ['raw' => $raw, 'index' => $index, 'slot' => $slot];
+        $this->sources[self::XMP][] = ['raw' => $raw, 'index' => $index, 'slot' => $slot,
+            'fields' => CopyrightKeeper::buildXmp($packet)[1] ?? []];
         $this->packets[] = $packet;
     }
 
@@ -65,12 +69,18 @@ final class CopyrightCollector
      */
     public function addIptc(string $payload, string $raw, int $index, int $slot): void
     {
-        $this->sources[self::IPTC][] = ['raw' => $raw, 'index' => $index, 'slot' => $slot];
         $found = CopyrightKeeper::iptcDatasets($payload);
+        if ($found['datasets'] !== [] && $this->iptc['datasets'] !== [] && $found['charset'] !== $this->iptc['charset']) {
+            // Text in another character set would be shown wrongly under the
+            // charset of the merged block: it is not kept (removed as before).
+            $found['datasets'] = [];
+        }
+        $this->sources[self::IPTC][] = ['raw' => $raw, 'index' => $index, 'slot' => $slot,
+            'fields' => CopyrightKeeper::iptcFieldNames($found)];
         if ($found['datasets'] === []) {
             return;
         }
-        if ($this->iptc['charset'] === '') {
+        if ($this->iptc['datasets'] === []) {
             $this->iptc['charset'] = $found['charset'];
         }
         $have = array_column($this->iptc['datasets'], 0);
@@ -128,7 +138,7 @@ final class CopyrightCollector
     }
 
     /**
-     * @return list<array{raw: string, index: int, slot: int}>
+     * @return list<array{raw: string, index: int, slot: int, fields: string[]}>
      */
     public function sources(string $type): array
     {
@@ -139,7 +149,7 @@ final class CopyrightCollector
      * The only block of a type when it already holds exactly $built: it can
      * stay where it is.
      *
-     * @return array{raw: string, index: int, slot: int}|null
+     * @return array{raw: string, index: int, slot: int, fields: string[]}|null
      */
     public function unchangedSource(string $type, ?string $built): ?array
     {
@@ -171,8 +181,9 @@ final class CopyrightCollector
         if ($built === null) {
             return null;
         }
+        // Each removed block lists only the kept fields it held itself.
         foreach ($this->sources[$type] as $source) {
-            CopyrightKeeper::markKept($removed, $source['index'], $fields);
+            CopyrightKeeper::markKept($removed, $source['index'], array_values(array_intersect($fields, $source['fields'])));
         }
 
         return $built;

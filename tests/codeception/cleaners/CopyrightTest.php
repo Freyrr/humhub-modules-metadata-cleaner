@@ -7,7 +7,10 @@
 namespace metadataCleaner\cleaners;
 
 use humhub\modules\metadataCleaner\cleaners\CleanOptions;
+use humhub\modules\metadataCleaner\cleaners\CopyrightCollector;
 use humhub\modules\metadataCleaner\cleaners\CopyrightKeeper;
+use humhub\modules\metadataCleaner\cleaners\MetadataBlock;
+use humhub\modules\metadataCleaner\cleaners\TiffHeader;
 use humhub\modules\metadataCleaner\readers\FieldExtractor;
 use humhub\modules\metadataCleaner\services\MetadataCleanerService;
 
@@ -118,8 +121,8 @@ class CopyrightTest extends CleanerTestCase
             $on = $this->copyFixture($fixture);
             $off = $this->copyFixture($fixture);
             // Some fixtures carry an author: strip the copyright fields first.
-            $strip = '-XMP-dc:Creator= -XMP-dc:Rights= -IPTC:By-line= -IPTC:Credit= -IPTC:CopyrightNotice= -EXIF:Artist= -EXIF:Copyright= -PNG:Author= -PNG:Copyright= ';
-            exec('exiftool -q -m -overwrite_original ' . $strip . escapeshellarg($on) . ' ' . escapeshellarg($off) . ' 2>' . self::nullDevice());
+            $strip = ['-XMP-dc:Creator=', '-XMP-dc:Rights=', '-IPTC:By-line=', '-IPTC:Credit=', '-IPTC:CopyrightNotice=', '-EXIF:Artist=', '-EXIF:Copyright=', '-PNG:Author=', '-PNG:Copyright='];
+            $this->writeTags($strip, $on, $off);
             (new MetadataCleanerService(new CleanOptions(keepCopyright: true)))->cleanPath($on);
             (new MetadataCleanerService(new CleanOptions(keepCopyright: false)))->cleanPath($off);
             $this->assertSame(file_get_contents($off), file_get_contents($on), $fixture);
@@ -312,6 +315,34 @@ class CopyrightTest extends CleanerTestCase
     }
 
     /**
+     * When blocks are merged, each removed block lists in the log only the
+     * kept fields it held itself; IPTC text in another character set than
+     * the merged block is not mixed in.
+     */
+    public function testMergeLogsOwnFieldsAndKeepsOneIptcCharset(): void
+    {
+        $collector = new CopyrightCollector(false);
+        $collector->addExif(CopyrightKeeper::buildExif(null, [CopyrightKeeper::TAG_ARTIST => "Jane\x00"]), 'a', 0, 0);
+        $collector->addExif(CopyrightKeeper::buildExif(null, [CopyrightKeeper::TAG_COPYRIGHT => "(c) Jane\x00"]), 'b', 1, 1);
+        $collector->addExif(TiffHeader::buildOrientationOnly(1), 'c', 2, 2);
+        $removed = [new MetadataBlock(MetadataBlock::TYPE_EXIF, 'APP1', 1), new MetadataBlock(MetadataBlock::TYPE_EXIF, 'APP1', 1), new MetadataBlock(MetadataBlock::TYPE_EXIF, 'APP1', 1)];
+        $out = ['', '', ''];
+        $this->assertNotNull($collector->settle(CopyrightCollector::EXIF, $collector->exif(), $out, $removed, $collector->fieldNames(CopyrightCollector::EXIF)));
+        $this->assertSame(['EXIF:IFD0:Artist'], $removed[0]->keptFields);
+        $this->assertSame(['EXIF:IFD0:Copyright'], $removed[1]->keptFields);
+        $this->assertSame([], $removed[2]->keptFields);
+
+        $dataset = static fn(int $record, int $number, string $value) => "\x1C" . chr($record) . chr($number) . pack('n', strlen($value)) . $value;
+        $collector = new CopyrightCollector(false);
+        $collector->addIptc($dataset(1, 90, "\x1B%G") . $dataset(2, 80, 'Jos\xC3\xA9'), 'a', 0, 0);
+        $collector->addIptc($dataset(2, 116, '(c) Jos\xE9'), 'b', 1, 1);
+        $collector->addIptc($dataset(1, 90, "\x1B%G") . $dataset(2, 110, 'Agenzia'), 'c', 2, 2);
+        $this->assertSame([[80, $dataset(2, 80, 'Jos\xC3\xA9')], [110, $dataset(2, 110, 'Agenzia')]], $collector->iptc()['datasets']);
+        $this->assertSame($dataset(1, 90, "\x1B%G"), $collector->iptc()['charset']);
+        $this->assertSame([['IPTC:By-line'], [], ['IPTC:Credit']], array_column($collector->sources(CopyrightCollector::IPTC), 'fields'));
+    }
+
+    /**
      * @return string[] the marker segments of a JPEG file before the image data
      */
     private function segments(string $data): array
@@ -421,10 +452,26 @@ class CopyrightTest extends CleanerTestCase
     {
         $this->requireExiftool();
         $path = $this->copyFixture($fixture);
-        $args = implode(' ', array_map('escapeshellarg', $write));
-        exec('exiftool -q -m -overwrite_original ' . $args . ' ' . escapeshellarg($path) . ' 2>' . self::nullDevice(), $out, $code);
-        $this->assertSame(0, $code, 'exiftool could not prepare the fixture.');
+        $this->assertSame(0, $this->writeTags($write, $path), 'exiftool could not prepare the fixture.');
 
         return $path;
+    }
+
+    /**
+     * Writes tags with exiftool through an argument file: on Windows the
+     * command line is limited to 8 KB and the console code page would change
+     * non-ASCII values, while an argument file is read as UTF-8 everywhere.
+     *
+     * @param string[] $args exiftool arguments, one per line in the file
+     * @return int exiftool's exit code
+     */
+    private function writeTags(array $args, string ...$paths): int
+    {
+        $argfile = tempnam(sys_get_temp_dir(), 'mc-args');
+        file_put_contents($argfile, implode("\n", ['-q', '-m', '-overwrite_original', ...$args, ...$paths]) . "\n");
+        exec('exiftool -@ ' . escapeshellarg($argfile) . ' 2>' . self::nullDevice(), $out, $code);
+        unlink($argfile);
+
+        return $code;
     }
 }
