@@ -18,7 +18,8 @@ namespace humhub\modules\metadataCleaner\cleaners;
  * Nothing changes size, so the image items stay exactly where they were.
  * Rotation and mirroring live in item properties (irot/imir) and are kept.
  * The short video of motion photos, stored in a top-level "mpvd" box, is
- * removed the same way: the box becomes a zero-filled "free" box.
+ * removed the same way: the box becomes a zero-filled "free" box. So does
+ * the Samsung trailer, stored in a top-level "sefd" box.
  */
 final class HeifCleaner implements CleanerInterface
 {
@@ -157,6 +158,15 @@ final class HeifCleaner implements CleanerInterface
                     $patches[$box['start'] + $box['header']] = $box['size'] - $box['header'];
                 }
                 $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'mpvd:MotionPhotoVideo', $box['size']);
+            }
+            // Samsung phones append their trailer (SEF: capture time in UTC,
+            // mobile country code, editing data) in a top-level "sefd" box.
+            if ($box['type'] === 'sefd') {
+                $patches[$box['start'] + 4] = 'free';
+                if ($box['size'] > $box['header']) {
+                    $patches[$box['start'] + $box['header']] = $box['size'] - $box['header'];
+                }
+                $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'sefd:SamsungTrailer', $box['size']);
             }
         }
 

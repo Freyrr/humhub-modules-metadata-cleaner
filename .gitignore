@@ -7,3 +7,4 @@ tests/codeception/_support/_generated/
 backup-repository.bundle
 /metadata-cleaner.zip
 tests/docker/
+tests/codeception/_data/real-world/files/

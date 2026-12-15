@@ -33,7 +33,7 @@ When such a file is shared in a social network, every member who can download it
 | PNG | eXIf, tEXt, zTXt, iTXt (XMP), tIME and unknown chunks | image, transparency, colour and APNG animation chunks |
 | WebP | EXIF and XMP chunks, unknown chunks | image, alpha, ICC profile, animation |
 | GIF | comments, application extensions (XMP) | images, palettes, animation loop, ICC profile |
-| HEIC/HEIF/AVIF | EXIF and XMP items (bytes zeroed, items hidden), EXIF stored in `mime` items, C2PA/JUMBF content-credential manifests, the short video of motion photos (`mpvd` box) | all image items and properties, including rotation |
+| HEIC/HEIF/AVIF | EXIF and XMP items (bytes zeroed, items hidden), EXIF stored in `mime` items, C2PA/JUMBF content-credential manifests, the short video of motion photos (`mpvd` box), the Samsung trailer (`sefd` box: capture time, mobile country code) | all image items and properties, including rotation |
 | MP4/MOV/3GP, M4A | udta and meta boxes of the movie and of each track (GPS, device, Apple keys), XMP | all tracks and media data |
 | WebM/MKV | Tags, Attachments (cover pictures, files), segment title and date, track names; the muxing and writing application names are emptied | all tracks, clusters, cues and chapters |
 | MP3, AAC (ADTS) | ID3v2, ID3v1, APEv2 and Lyrics3 tags (title, artist, comments, pictures, encoder, dates) | audio frames |
@@ -66,7 +66,7 @@ The US copyright law forbids removing or altering *copyright management informat
 - **EXIF:** `Artist`, `Copyright` (and `Orientation` when *Keep the photo orientation tag* is on).
 - **IPTC:** `By-line`, `Credit`, `CopyrightNotice` (and the character set of the record, so that accented names stay readable).
 - **XMP:** `dc:creator`, `dc:rights` (in every language), every `xmpRights` property (`Marked`, `WebStatement`, `UsageTerms`, `Owner`, `Certificate`), `photoshop:Credit`, `tiff:Artist`, `tiff:Copyright` and the PLUS `CopyrightOwner` and `ImageCreator` properties. The creator's and licensor's contact details (`Iptc4xmpCore:CreatorContactInfo`, PLUS `Licensor`: e-mail, address, phone) are removed.
-- **QuickTime/MP4:** the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes, the copyright and artist items of the iTunes-style `ilst` lists (`cprt`, `©ART`), and the `copyright`, `author` and `artist` metadata keys written by Apple devices and ffmpeg (`com.apple.quicktime.copyright`...).
+- **QuickTime/MP4:** the `©cpy`, `©aut`, `cprt` and `auth` atoms of the `udta` boxes, the copyright, artist and author items of the iTunes-style `ilst` lists (`cprt`, `©ART`, `auth`), the copyright properties of the XMP packet (the `uuid` XMP box of MP4 files and the `udta/XMP_` atom of MOV files), and the `copyright`, `author` and `artist` metadata keys written by Apple devices and ffmpeg (`com.apple.quicktime.copyright`...).
 
 | Type | Where the kept fields are written |
 |---|---|
