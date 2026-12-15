@@ -29,6 +29,8 @@ valid.
   *Existing files* tab of the settings or the console command)
 - Optional audit log of removed fields with configurable retention
 - Optional preservation of the EXIF orientation tag
+- Copyright information (author, copyright notice, credit, usage terms) kept
+  by default, as the DMCA (17 U.S.C. §1202) requires
 - Works with any HumHub storage driver (local, S3, ...)
 
 ## Data stored

@@ -44,6 +44,7 @@ final class GifCleaner implements CleanerInterface
         $out = [substr($data, 0, $pos)];
         $removed = [];
         $ended = false;
+        $copyright = new CopyrightCollector(false);
 
         while ($pos < $len) {
             $introducer = $data[$pos];
@@ -84,6 +85,12 @@ final class GifCleaner implements CleanerInterface
                     continue;
                 }
                 $isXmp = $appId === 'XMP DataXMP';
+                if ($isXmp && $options->keepCopyright) {
+                    // Collected, merged and written back after the loop; the slot keeps
+                    // the place of a block that turns out to be already clean.
+                    $copyright->addXmp(substr($block, 14, max(0, strlen($block) - 14 - 258)), $block, count($removed), count($out));
+                    $out[] = '';
+                }
                 $removed[] = new MetadataBlock(
                     $isXmp ? MetadataBlock::TYPE_XMP : MetadataBlock::TYPE_OTHER,
                     'Application:' . rtrim($appId, "\x00"),
@@ -109,11 +116,34 @@ final class GifCleaner implements CleanerInterface
         if ($pos < $len && trim(substr($data, $pos), "\x00") !== '') {
             $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'trailer', $len - $pos);
         }
+        if ($options->keepCopyright && ($sources = $copyright->sources(CopyrightCollector::XMP)) !== []) {
+            $xmp = $copyright->xmp();
+            $built = $copyright->settle(CopyrightCollector::XMP, $xmp === null ? null : self::xmpExtension($xmp[0]), $out, $removed, $xmp[1] ?? []);
+            if ($built !== null) {
+                // The merged block takes the place of the first XMP block.
+                $out[$sources[0]['slot']] = $built;
+            }
+            $removed = array_values($removed);
+        }
         if ($removed === []) {
             return [$data, []];
         }
 
         return [implode('', $out), $removed];
+    }
+
+    /**
+     * An XMP application extension: the packet stored raw, followed by the
+     * 258-byte "magic trailer" that lets GIF readers skip it as sub-blocks.
+     */
+    private static function xmpExtension(string $packet): string
+    {
+        $trailer = "\x01";
+        for ($i = 0xFF; $i >= 0; $i--) {
+            $trailer .= chr($i);
+        }
+
+        return "\x21\xFF\x0B" . 'XMP DataXMP' . $packet . $trailer . "\x00";
     }
 
     /**

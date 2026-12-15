@@ -19,6 +19,8 @@ return [
     'Format' => 'Formato',
     'Keep log entries for (days)' => 'Conservar las entradas del registro durante (días)',
     'Keep statistics for (months)' => 'Conservar las estadísticas durante (meses)',
+    'Keep the copyright information (DMCA compliance)' => 'Conservar la información de copyright (cumplimiento de la DMCA)',
+    'Keeps the author, copyright notice, credit and usage terms of photos and videos, and removes everything else (GPS position, device, dates, editing history...). The US copyright law (DMCA, 17 U.S.C. §1202) forbids removing this copyright management information, so keep this setting on to be DMCA compliant. Note: the author name can be personal data; untick only if you prefer to remove it as well.' => 'Conserva el autor, el aviso de copyright, el crédito y las condiciones de uso de fotos y vídeos, y elimina todo lo demás (posición GPS, dispositivo, fechas, historial de edición...). La ley de derechos de autor de EE. UU. (DMCA, 17 U.S.C. §1202) prohíbe eliminar esta información de gestión de derechos: deje esta opción activada para cumplir la DMCA. Nota: el nombre del autor puede ser un dato personal; desmárquela solo si prefiere eliminarlo también.',
     'Keep the photo orientation tag' => 'Conservar la etiqueta de orientación de la foto',
     'Log of removed metadata' => 'Registro de metadatos eliminados',
     'MIME type' => 'Tipo MIME',

@@ -28,6 +28,9 @@ final class HeifCleaner implements CleanerInterface
     /** Largest meta box loaded in memory. */
     private const MAX_META_BYTES = 67108864;
 
+    /** Largest EXIF or XMP item read to keep its copyright information. */
+    private const MAX_COPYRIGHT_ITEM_BYTES = 4194304;
+
     public function clean(string $path, CleanOptions $options): CleanResult
     {
         $fh = @fopen($path, 'rb');
@@ -84,6 +87,22 @@ final class HeifCleaner implements CleanerInterface
                 continue;
             }
             $location = $locations[$id] ?? null;
+            if ($options->keepCopyright && ($kept = $this->keepCopyright($fh, $kind, $item, $location, $idatStart, $fileSize)) !== null) {
+                [$offset, $original, $new, $fields, $logPayload] = $kept;
+                if ($new === $original) {
+                    // Holds nothing but the copyright information (written by this module).
+                    continue;
+                }
+                // Rewritten in place with only the copyright information, padded to the same size.
+                $patches[$offset] = $new;
+                $removed[] = (new MetadataBlock(
+                    $kind,
+                    'item:' . $id . ':' . $item['type'],
+                    strlen($original),
+                    $options->collectPayloads && strlen($logPayload) <= $options->maxPayloadBytes ? $logPayload : null,
+                ))->withKeptFields($fields);
+                continue;
+            }
             $payload = '';
             if ($location !== null) {
                 if ($location['method'] === 1 && $idatStart === null) {
@@ -142,6 +161,51 @@ final class HeifCleaner implements CleanerInterface
         }
 
         return [$patches, $removed];
+    }
+
+    /**
+     * When an EXIF or XMP item holds copyright information and is stored in
+     * one extent, works out its new content: only the copyright fields,
+     * padded to the old size so that no offset changes. Returns null when
+     * the item has nothing to keep or the new content does not fit; the item
+     * is then neutralised as usual.
+     *
+     * @param resource $fh
+     * @return array{0: int, 1: string, 2: string, 3: string[], 4: string}|null
+     *     file offset, old content, new content, kept field names, payload for the log
+     */
+    private function keepCopyright($fh, string $kind, array $item, ?array $location, ?int $idatStart, int $fileSize): ?array
+    {
+        if ($location === null || count($location['extents']) !== 1 || $location['method'] > 1
+            || ($location['method'] === 1 && $idatStart === null)) {
+            return null;
+        }
+        [$offset, $length] = $location['extents'][0];
+        $start = ($location['method'] === 1 ? $idatStart + $location['base'] : $location['base']) + $offset;
+        if ($length < 8 || $length > self::MAX_COPYRIGHT_ITEM_BYTES || $start + $length > $fileSize) {
+            return null;
+        }
+        $original = IsoBmff::readAt($fh, $start, $length);
+
+        if ($kind === MetadataBlock::TYPE_EXIF && $item['type'] === 'Exif') {
+            // Exif items start with the offset of the TIFF header.
+            $tiff = substr($original, 4 + unpack('N', $original)[1]);
+            $tags = CopyrightKeeper::exifTags($tiff);
+            $built = CopyrightKeeper::buildExif(null, $tags);
+            if ($built === null || 4 + strlen($built) > $length) {
+                return null;
+            }
+            $new = str_pad("\x00\x00\x00\x00" . $built, $length, "\x00");
+
+            return [$start, $original, $new, CopyrightKeeper::exifFieldNames(false, $tags), $tiff];
+        }
+        if ($kind === MetadataBlock::TYPE_XMP) {
+            $built = CopyrightKeeper::buildXmp($original, $length);
+
+            return $built === null ? null : [$start, $original, $built[0], $built[1], $original];
+        }
+
+        return null;
     }
 
     private function metadataKind(array $item): ?string
