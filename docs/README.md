@@ -15,4 +15,4 @@ Removes hidden metadata (GPS position, device, author and editing data) from ima
 - **Log and statistics:** an optional log and monthly statistics, visible to system administrators only, deleted automatically after a configurable time.
 - **Pure PHP:** no external program or library is needed on the server.
 
-See [INSTALLATION.md](INSTALLATION.md) for the requirements and [MANUAL.md](MANUAL.md) for the settings, what is removed for each format and the limits of the module.
+See `INSTALLATION.md` for the requirements and `MANUAL.md` for the settings, what is removed for each format and the limits of the module.

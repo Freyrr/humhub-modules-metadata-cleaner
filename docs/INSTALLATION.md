@@ -15,4 +15,4 @@ English, Italian, Spanish, French, German, Portuguese and Simplified Chinese.
 
 Install the module from *Administration → Modules → Marketplace*, or copy it to `protected/modules/metadata-cleaner`, then enable it in *Administration → Modules*.
 
-New uploads are cleaned as soon as the module is enabled. To clean files stored before, use the *Existing files* tab of the module settings (see [MANUAL.md](MANUAL.md#cleaning-existing-files)). Make a backup of the file storage first: cleaning rewrites the stored files and cannot be undone.
+New uploads are cleaned as soon as the module is enabled. To clean files stored before, use the *Existing files* tab of the module settings (see the section *Cleaning existing files* of `MANUAL.md`). Make a backup of the file storage first: cleaning rewrites the stored files and cannot be undone.
