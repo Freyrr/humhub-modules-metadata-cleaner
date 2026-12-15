@@ -1,15 +1,21 @@
 Changelog
 =========
 
+1.0.10 (December 15, 2026)
+--------------------------
+- Chg (MG-LIST-03): The copyright setting is renamed *Keep the copyright information (author, copyright notice, credit, usage terms)* and no longer promises DMCA compliance; 17 U.S.C. §1202 is only mentioned as background in MANUAL.md. The module description and the intro of the settings page say that the copyright information of photos and videos is kept by default.
+- Chg: Installations updated from 1.0.7 or earlier keep the copyright fields (author, copyright notice, credit, usage terms) of photos and videos from now on, because the setting is on by default; untick it to clean files as before.
+
 1.0.9 (December 15, 2026)
 -------------------------
 - Fix: With *Keep the copyright information* on, MOV files keep the copyright fields of their XMP packet (`udta/XMP_` atom), and MP4/MOV files keep the author item (`auth`) of their `ilst` list. Found by testing the 1.0.8 release with files uploaded through HumHub.
 - Fix: HEIC photos from Samsung phones kept the Samsung trailer, a top-level `sefd` box with the capture time in UTC and the mobile country code (MCC) of the network; it is now emptied like the motion-photo video.
-- Chg: New tests with real photos, videos and audio files from phones, cameras, drones and editors (metadata-extractor image database, not in the Marketplace package): `RealFilesTest` (14 files, copyright setting on and off, downloaded at test time) and `RealWorldSamplesTest` (44 files, downloaded by `tests/bin/fetch-real-samples.php` and checked by SHA-256).
+- Fix: An MP3 file with more than 8 tags at its end (ID3v1, APE, Lyrics3...) is treated as a file that cannot be cleaned; before, the ninth tag stayed in the cleaned file.
+- Chg: New tests with real photos, videos and audio files from phones, cameras, drones and editors (metadata-extractor image database, not in the Marketplace package): `RealFilesTest` (14 files, copyright setting on and off, downloaded at test time) and `RealWorldSamplesTest` (44 files, downloaded by `tests/bin/fetch-real-samples.php`, in the GitHub repository, and checked by SHA-256).
 
 1.0.8 (December 15, 2026)
 -------------------------
-- Enh: New setting *Keep the copyright information (DMCA compliance)*, on by default, as asked in the Marketplace review: the author, copyright notice, credit and usage terms of JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV/M4A files are kept, as 17 U.S.C. §1202 forbids removing them; GPS, device, dates, editing history and every other field are still removed. Kept: EXIF `Artist`/`Copyright`, IPTC `By-line`/`Credit`/`CopyrightNotice`, XMP `dc:creator`/`dc:rights`/`xmpRights`/`photoshop:Credit`/`tiff:Artist`/`tiff:Copyright`/PLUS owner and creator, and the QuickTime copyright, author and artist atoms, items and keys. The fields are written in one new minimal block of each type; several blocks of a type are merged into one. Only plain text values up to 4 KB are kept; binary data and nested foreign XML are removed. The setting's note says that the author name can be personal data. Unticked, files are cleaned exactly as in 1.0.7. See *Copyright information (DMCA)* in MANUAL.md.
+- Enh: New setting *Keep the copyright information (DMCA compliance)*, on by default, following a suggestion in the HumHub community forum: the author, copyright notice, credit and usage terms of JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV/M4A files are kept; GPS, device, dates, editing history and every other field are still removed. Kept: EXIF `Artist`/`Copyright`, IPTC `By-line`/`Credit`/`CopyrightNotice`, XMP `dc:creator`/`dc:rights`/`xmpRights`/`photoshop:Credit`/`tiff:Artist`/`tiff:Copyright`/PLUS owner and creator, and the QuickTime copyright, author and artist atoms, items and keys. The fields are written in one new minimal block of each type; several blocks of a type are merged into one. Only plain text values up to 4 KB are kept; binary data and nested foreign XML are removed. The setting's note says that the author name can be personal data. Unticked, files are cleaned exactly as in 1.0.7. See *Copyright information* in MANUAL.md.
 
 1.0.7 (December 13, 2026)
 -------------------------

@@ -21,6 +21,7 @@ use humhub\modules\metadataCleaner\services\MetadataCleanerService;
  *
  *   php tests/bin/fetch-real-samples.php
  *
+ * (the script is in the GitHub repository, not in the Marketplace package).
  * Without them the tests are skipped. exiftool checks the metadata;
  * ImageMagick and ffmpeg check that the content is unchanged.
  */
@@ -168,7 +169,7 @@ class RealWorldSamplesTest extends CleanerTestCase
     {
         $source = codecept_data_dir('real-world/files/' . $name);
         if (!is_file($source)) {
-            $this->markTestSkipped('Real-world samples not downloaded: run php tests/bin/fetch-real-samples.php');
+            $this->markTestSkipped('Real-world samples not downloaded: run php tests/bin/fetch-real-samples.php (in the GitHub repository)');
         }
         $path = tempnam(sys_get_temp_dir(), 'mdcr');
         $this->registerTmp($path);

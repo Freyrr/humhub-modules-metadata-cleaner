@@ -22,7 +22,7 @@ When such a file is shared in a social network, every member who can download it
 | Keep log entries for (days) | 30 | Older entries are deleted by the daily cron job. |
 | Keep statistics for (months) | 3 | Monthly statistics buckets older than this are deleted by the daily cron job. The two retention settings are grouped under *Data retention rules* in the form. |
 | Keep the photo orientation tag | yes | Keeps only the EXIF Orientation tag, so phone photos are not shown rotated. |
-| Keep the copyright information (DMCA compliance) | yes | Keeps the author, copyright notice, credit and usage terms of photos and videos, as the DMCA (17 U.S.C. §1202) requires, and removes everything else (see *Copyright information*). The author name can be personal data: untick it to remove these fields too, as in version 1.0.7 and earlier. |
+| Keep the copyright information (author, copyright notice, credit, usage terms) | yes | Keeps the author, copyright notice, credit and usage terms of photos and videos, and removes everything else (see *Copyright information*). The author name can be personal data: untick it to remove these fields too, as in version 1.0.7 and earlier. |
 | When a file cannot be cleaned | Accept the file unchanged | Or *Reject the file*: the upload fails with a message to the user. Only files the module recognises but cannot clean (damaged, unsupported structure, too large) are rejected; an error of the module or the server never rejects a file, which is then stored as uploaded: the user gets a warning that the metadata could not be removed, and the error is written to the HumHub log (*Administration > Information > Logging*). Applies to new uploads only: when the content of an existing file is replaced (a new version, a save from an online editor, the REST API...) or cleaned by the *Existing files* job, the file is never rejected or deleted; its content is kept unchanged and the error is logged. |
 
 ## What is removed
@@ -51,15 +51,19 @@ When such a file is shared in a social network, every member who can download it
 | OpenDocument (ODT, ODS, ODP...) | meta.xml (creator, dates, editing time, generator, user-defined fields) | every other part of the document, copied byte for byte |
 | SVG | metadata, comments, editor data (Inkscape, Sodipodi, Illustrator, Sketch...), scripts, event attributes, javascript: links, foreignObject, embedded frames | the drawing |
 
-With *Keep the copyright information (DMCA compliance)* on (the default), the author, copyright notice, credit and usage terms are kept in JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV/M4A files: see *Copyright information (DMCA)*.
+With *Keep the copyright information* on (the default), the author, copyright notice, credit and usage terms are kept in JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV/M4A files: see *Copyright information*.
 
 Files of any other type are not changed. See *What the module does not cover*.
 
 > **Note — very large files:** the cleaners of JPEG, PNG, WebP, GIF, TIFF/RAW, WAV, AVI, AIFF, PDF and SVG work on a copy of the file in memory, so these types cannot be cleaned above a size limit of **64 MB or the "Maximum upload file size" configured in HumHub file settings, whichever is smaller**. Larger files are then passed on unchanged (or rejected, depending on the *When a file cannot be cleaned* setting) and the error is logged. Streaming formats (MP4/MOV, WebM/MKV, ASF/WMV, MP3, M4A, FLAC, Ogg, HEIC/HEIF) have no size limit; Office and OpenDocument files are also rebuilt without loading them in memory, up to 512 MB.
 
-## Copyright information (DMCA)
+## Copyright information
 
-The US copyright law forbids removing or altering *copyright management information* (17 U.S.C. §1202, part of the DMCA): the name of the author and of the copyright owner, the copyright notice and the terms of use attached to a work. With *Keep the copyright information (DMCA compliance)* on (the default), the module keeps these fields and still removes everything else: GPS position, device, serial numbers, dates, editing history, contact details, thumbnails...
+With *Keep the copyright information (author, copyright notice, credit, usage terms)* on (the default), the module keeps the name of the author and of the copyright owner, the copyright notice, the credit line and the terms of use attached to a photo or video, and still removes everything else: GPS position, device, serial numbers, dates, editing history, contact details, thumbnails...
+
+**Background.** Some laws protect this information. For example, in the United States 17 U.S.C. §1202 (part of the DMCA) forbids knowingly removing or altering *copyright management information* when this helps to hide or enable an infringement. Keeping these fields helps authors keep their name and terms on their work; it does not by itself make a platform compliant with this or any other law (see *Not legal advice* below).
+
+**Updating from version 1.0.7 or earlier.** The setting is on by default, also on installations updated from those versions: from 1.0.8 on, these installations keep the copyright fields of newly cleaned photos and videos. Untick the setting to clean files as before.
 
 **Kept fields**
 
@@ -130,7 +134,7 @@ Removing data that is not needed is a basic principle of privacy laws around the
 
 > **Not legal advice.** This list is for information only. The module removes metadata from uploaded files; it does not by itself make a platform compliant with any law. Compliance depends on how the whole platform is run. Ask a qualified lawyer or your data protection officer about your obligations.
 
-Note that, with *Keep the copyright information (DMCA compliance)* on (the default), the name of the author stays in photos and videos that carry it, as the US copyright law requires. It can be personal data: untick the setting if you prefer to remove it.
+Note that, with *Keep the copyright information* on (the default), the name of the author stays in photos and videos that carry it. It can be personal data: untick the setting if you prefer to remove it.
 
 Note that the optional log of the module can itself store personal data (for example a GPS position, if values are logged). By default it stores field names only and deletes entries after 30 days. Logged values are never shown in the interface.
 

@@ -15,7 +15,7 @@ use humhub\modules\metadataCleaner\readers\FieldExtractor;
 use humhub\modules\metadataCleaner\services\MetadataCleanerService;
 
 /**
- * The "Keep the copyright information" setting (DMCA §1202): the copyright
+ * The "Keep the copyright information" setting: the copyright
  * fields survive, everything else is still removed, and with the setting
  * off the fields are removed as before.
  */

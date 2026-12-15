@@ -20,7 +20,7 @@ use yii\helpers\Url;
  * - logRetentionDays: days a log row is kept
  * - statsRetentionMonths: months of statistics buckets are kept
  * - keepOrientation: keep the EXIF Orientation tag
- * - keepCopyright: keep the copyright information (DMCA §1202), on by default
+ * - keepCopyright: keep the copyright information (author, copyright notice, credit, usage terms), on by default
  * - onError: one of the ON_ERROR_* constants
  * - formats: comma-separated FormatDetector::FORMAT_* values to clean (default: all)
  */

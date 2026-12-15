@@ -22,13 +22,13 @@ class AdminAccessCest
     }
 
     /**
-     * The DMCA setting is shown ticked by default, with its note, and can be switched off.
+     * The copyright setting is shown ticked by default, with its note, and can be switched off.
      */
     public function testCopyrightSettingIsOnByDefaultAndCanBeSwitchedOff(FunctionalTester $I): void
     {
         $I->amAdmin();
         $I->amOnRoute('/metadata-cleaner/admin');
-        $I->see('Keep the copyright information (DMCA compliance)');
+        $I->see('Keep the copyright information (author, copyright notice, credit, usage terms)');
         $I->see('the author name can be personal data');
         $I->seeCheckboxIsChecked('#configureform-keepcopyright');
 

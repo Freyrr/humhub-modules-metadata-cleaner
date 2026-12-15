@@ -14,9 +14,8 @@ use DOMElement;
  * credit, usage terms) out of EXIF, IPTC and XMP blocks and builds new,
  * minimal blocks that hold only those fields.
  *
- * It lets the cleaners keep that information, as 17 U.S.C. §1202 (DMCA)
- * forbids removing it, while everything else (GPS, device, dates, editing
- * history...) is still removed.
+ * It lets the cleaners keep that information while everything else (GPS,
+ * device, dates, editing history...) is still removed.
  *
  * Kept fields:
  * - EXIF: Artist, Copyright (and Orientation when the cleaner asks for it);
