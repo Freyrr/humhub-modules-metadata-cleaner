@@ -20,7 +20,7 @@ use humhub\modules\metadataCleaner\readers\Id3Reader;
  */
 final class Mp3Cleaner implements CleanerInterface
 {
-    /** At most this many tags are removed at each end. */
+    /** At most this many tags are removed at each end; more is an error. */
     private const MAX_TAGS = 8;
 
     public function clean(string $path, CleanOptions $options): CleanResult
@@ -54,10 +54,10 @@ final class Mp3Cleaner implements CleanerInterface
             }
 
             $end = $size;
-            for ($i = 0; $i < self::MAX_TAGS; $i++) {
-                $tag = $this->trailingTag($fh, $start, $end);
-                if ($tag === null) {
-                    break;
+            for ($i = 0; ($tag = $this->trailingTag($fh, $start, $end)) !== null; $i++) {
+                if ($i === self::MAX_TAGS) {
+                    // A tag would be left inside the kept audio: give up.
+                    throw new CleanerException('Too many tags at the end of the file.');
                 }
                 [$tagStart, $kind] = $tag;
                 $removed[] = $this->block($kind, $tagStart, $end - $tagStart, $options, $fh, match ($kind) {

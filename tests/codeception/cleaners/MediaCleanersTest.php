@@ -136,6 +136,39 @@ class MediaCleanersTest extends CleanerTestCase
         $this->assertSame($before, file_get_contents($path));
     }
 
+    /**
+     * More trailing tags than the cleaner removes: the file is not reported
+     * as cleaned with a tag left inside the kept audio.
+     */
+    public function testTooManyTrailingTagsAreRejected(): void
+    {
+        $tag = static fn(string $title) => 'TAG' . str_pad($title, 125, "\0");
+        $path = $this->copyFixture('meta.mp3');
+        file_put_contents($path, $tag('Secret title') . str_repeat($tag('x'), 8), FILE_APPEND);
+        $before = file_get_contents($path);
+
+        try {
+            (new MetadataCleanerService())->cleanPath($path);
+            $this->fail('No exception for too many trailing tags.');
+        } catch (CleanerException) {
+        }
+
+        $this->assertSame($before, file_get_contents($path));
+    }
+
+    /** The fixture has an APE and an ID3v1 tag: with six more, eight in all. */
+    public function testEightTrailingTagsAreRemoved(): void
+    {
+        $tag = static fn(string $title) => 'TAG' . str_pad($title, 125, "\0");
+        $path = $this->copyFixture('meta-ape.mp3');
+        file_put_contents($path, str_repeat($tag('Secret title'), 6), FILE_APPEND);
+
+        $result = (new MetadataCleanerService())->cleanPath($path);
+
+        $this->assertTrue($result->changed);
+        $this->assertStringNotContainsString('Secret', file_get_contents($path));
+    }
+
     public function testOggChecksumsAreValid(): void
     {
         foreach (['meta.ogg', 'meta.opus', 'meta-flac.oga'] as $name) {
