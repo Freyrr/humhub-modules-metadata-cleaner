@@ -30,6 +30,8 @@ final class TiffCleaner implements CleanerInterface
     private const TAG_EXIF_IFD = 0x8769;
     private const TAG_GPS_IFD = 0x8825;
     private const TAG_INTEROP_IFD = 0xA005;
+    private const TAG_XMP = 0x02BC;
+    private const TAG_IPTC = 0x83BB;
 
     /** Tags needed to decode and show the image. */
     private const KEEP = [
@@ -72,6 +74,7 @@ final class TiffCleaner implements CleanerInterface
     /** @var array<string, string> */
     private array $fields = [];
     private bool $keepOrientation = true;
+    private bool $keepCopyright = false;
 
     /**
      * @param bool $dng keep the tags a DNG raw image needs to be developed
@@ -88,6 +91,7 @@ final class TiffCleaner implements CleanerInterface
         $this->data = FileIo::read($path);
         $this->zero = $this->protected = $this->seen = $this->fields = [];
         $this->keepOrientation = $options->keepOrientation;
+        $this->keepCopyright = $options->keepCopyright;
 
         $order = substr($this->data, 0, 2);
         [$this->u16, $this->u32] = $order === 'II' ? ['v', 'V'] : ['n', 'N'];
@@ -185,6 +189,30 @@ final class TiffCleaner implements CleanerInterface
                 }
                 $kept[] = $entry;
                 continue;
+            }
+            if ($this->keepCopyright && $group === 'IFD0' && $entry['outOfLine'] && in_array($tag, [self::TAG_XMP, self::TAG_IPTC], true)) {
+                $old = substr($this->data, $entry['dataOffset'], $entry['dataLength']);
+                $new = $tag === self::TAG_XMP
+                    ? (CopyrightKeeper::buildXmp($old)[0] ?? null)
+                    : CopyrightKeeper::buildIim(CopyrightKeeper::iptcDatasets($old));
+                if ($new !== null && $tag === self::TAG_IPTC && strlen($new) % 4 !== 0) {
+                    // IPTC-NAA is written as LONG values, like Photoshop and exiftool do.
+                    $new .= str_repeat("\x00", 4 - strlen($new) % 4);
+                }
+                if ($new === $old) {
+                    // Holds nothing but the copyright information (written by this module).
+                    $kept[] = $entry;
+                    $this->protected[] = [$entry['dataOffset'], $entry['dataLength']];
+                    continue;
+                }
+                if ($new !== null) {
+                    // Replaced by a new value holding only the copyright information.
+                    $kept[] = $entry + ['replace' => $new];
+                    $dropped = true;
+                    $this->fields['EXIF:' . $group . ':' . ExifReader::tagName('IFD', $tag)] = '';
+                    $this->zero[] = [$entry['dataOffset'], $entry['dataLength']];
+                    continue;
+                }
             }
             if ($this->keeps($tag)) {
                 $kept[] = $entry;
@@ -317,6 +345,16 @@ final class TiffCleaner implements CleanerInterface
         $entries = [];
         foreach ($ifd['entries'] as $entry) {
             $raw = $entry['raw'];
+            if (isset($entry['replace'])) {
+                if (strlen($out) % 2 === 1) {
+                    $out .= "\x00";
+                }
+                [$type, $count] = $entry['tag'] === self::TAG_XMP
+                    ? [1, strlen($entry['replace'])]
+                    : [4, intdiv(strlen($entry['replace']), 4)];
+                $raw = pack($this->u16 . $this->u16 . $this->u32 . $this->u32, $entry['tag'], $type, $count, strlen($out));
+                $out .= $entry['replace'];
+            }
             if ($entry['tag'] === self::TAG_SUB_IFDS && $subOffsets !== []) {
                 $values = implode('', array_map(fn($o) => pack($this->u32, $o), $subOffsets));
                 if (count($subOffsets) === 1) {
@@ -341,6 +379,9 @@ final class TiffCleaner implements CleanerInterface
     private function keeps(int $tag): bool
     {
         if (in_array($tag, self::KEEP, true) || ($tag === self::TAG_ORIENTATION && $this->keepOrientation)) {
+            return true;
+        }
+        if ($this->keepCopyright && array_key_exists($tag, CopyrightKeeper::EXIF_TAGS)) {
             return true;
         }
 

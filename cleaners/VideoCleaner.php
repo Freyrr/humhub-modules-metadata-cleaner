@@ -48,6 +48,12 @@ final class VideoCleaner implements CleanerInterface
     private const MAX_FIELD_BYTES = 4096;
 
     /**
+     * udta atoms kept when the copyright information is kept: QuickTime
+     * ©cpy (copyright) and ©aut (author), 3GPP/ISO cprt and auth.
+     */
+    private const COPYRIGHT_ATOMS = ["\xA9cpy", "\xA9aut", 'cprt', 'auth'];
+
+    /**
      * @param string $format format group reported in the result (video, or audio for M4A)
      */
     public function __construct(private readonly string $format = FormatDetector::FORMAT_VIDEO)
@@ -157,6 +163,26 @@ final class VideoCleaner implements CleanerInterface
             $location = $path . '/' . IsoBmff::printable($type);
             $isXmp = $type === 'uuid' && substr($data, $box['start'] + $box['header'] - 16, 16) === IsoBmff::XMP_UUID;
 
+            if ($type === 'udta' && $options->keepCopyright) {
+                $body = substr($data, $box['start'] + $box['header'], $box['size'] - $box['header']);
+                $kept = $this->copyrightAtoms($body);
+                if ($kept !== null && $kept[0] === null) {
+                    // Holds nothing but copyright atoms: kept as it is.
+                    continue;
+                }
+                if ($kept !== null) {
+                    // Rewritten in place with only the copyright atoms, followed by a free box.
+                    $patches[$base + $box['start']] = ['size' => $box['size'], 'large' => $box['header'] === 16, 'udta' => $kept[0]];
+                    $removed[] = (new MetadataBlock(
+                        MetadataBlock::TYPE_QUICKTIME,
+                        $location,
+                        $box['size'],
+                        null,
+                        $options->collectPayloads ? $this->describe($type, $body, $location) : [],
+                    ))->withKeptFields($kept[1]);
+                    continue;
+                }
+            }
             if (in_array($type, self::METADATA_BOXES, true) || $isXmp) {
                 $patches[$base + $box['start']] = ['size' => $box['size'], 'large' => $box['header'] === 16];
                 $body = substr($data, $box['start'] + $box['header'], $box['size'] - $box['header']);
@@ -258,6 +284,12 @@ final class VideoCleaner implements CleanerInterface
     {
         $writes = [];
         foreach ($patches as $offset => $patch) {
+            if (isset($patch['udta'])) {
+                $udta = pack('N', 8 + strlen($patch['udta'])) . 'udta' . $patch['udta'];
+                $writes[$offset] = $udta . pack('N', $patch['size'] - strlen($udta)) . 'free';
+                $writes[$offset + strlen($udta) + 8] = $patch['size'] - strlen($udta) - 8;
+                continue;
+            }
             $header = $patch['large']
                 ? pack('N', 1) . 'free' . pack('J', $patch['size'])
                 : pack('N', $patch['size']) . 'free';
@@ -267,6 +299,36 @@ final class VideoCleaner implements CleanerInterface
             }
         }
         FilePatcher::apply($path, $writes);
+    }
+
+    /**
+     * The copyright atoms of a udta box, as raw bytes, with their names for
+     * the log. Returns [null, names] when the box holds nothing else (it is
+     * kept as it is), and null when it holds no copyright atom or cannot be
+     * read: the box is then removed as usual.
+     *
+     * @return array{0: string|null, 1: string[]}|null
+     */
+    private function copyrightAtoms(string $body): ?array
+    {
+        try {
+            $children = IsoBmff::boxes($body, 0, strlen($body));
+        } catch (CleanerException) {
+            return null;
+        }
+        $kept = '';
+        $names = [];
+        foreach ($children as $child) {
+            if (in_array($child['type'], self::COPYRIGHT_ATOMS, true)) {
+                $kept .= substr($body, $child['start'], $child['size']);
+                $names[] = 'QuickTime:' . self::atomName($child['type']);
+            }
+        }
+        if ($names === []) {
+            return null;
+        }
+
+        return [count($names) === count($children) ? null : $kept, array_values(array_unique($names))];
     }
 
     /**
