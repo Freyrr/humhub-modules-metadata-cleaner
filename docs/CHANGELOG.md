@@ -9,6 +9,8 @@ Changelog
 1.0.8 (December 15, 2026)
 -------------------------
 - Enh: New setting *Keep the copyright information (DMCA compliance)*, on by default, as asked in the Marketplace review: the author, copyright notice, credit and usage terms of JPEG, PNG, WebP, GIF, TIFF/RAW, HEIC/AVIF and MP4/MOV/M4A files are kept, as 17 U.S.C. §1202 forbids removing them; GPS, device, dates, editing history and every other field are still removed. Kept: EXIF `Artist`/`Copyright`, IPTC `By-line`/`Credit`/`CopyrightNotice`, XMP `dc:creator`/`dc:rights`/`xmpRights`/`photoshop:Credit`/`tiff:Artist`/`tiff:Copyright`/PLUS owner and creator, and the QuickTime copyright, author and artist atoms, items and keys. The fields are written in one new minimal block of each type; several blocks of a type are merged into one. Only plain text values up to 4 KB are kept; binary data and nested foreign XML are removed. The setting's note says that the author name can be personal data. Unticked, files are cleaned exactly as in 1.0.7. See *Copyright information (DMCA)* in MANUAL.md.
+- Fix: HEIC photos from Samsung phones kept the Samsung trailer, a top-level `sefd` box with the capture time in UTC and the mobile country code (MCC) of the network; it is now emptied like the motion-photo video.
+- Enh: New `RealWorldSamplesTest` with 44 unmodified files from real phones, cameras and drones (JPEG, HEIC/HEIF/AVIF, MOV/MP4/3GP, WebP, PNG, GIF, TIFF, DNG, JPEG 2000, M4A, MP3, PSD), downloaded on demand by `tests/bin/fetch-real-samples.php` and checked by SHA-256; the GitHub CI downloads them too (in the GitHub repository, not in the Marketplace package).
 
 1.0.7 (December 13, 2026)
 -------------------------

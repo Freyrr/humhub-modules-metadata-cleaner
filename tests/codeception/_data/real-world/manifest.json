@@ -1,0 +1,271 @@
+{
+    "source": "https://github.com/drewnoakes/metadata-extractor-images",
+    "commit": "7b56b649039c57903bcd5cbe9846ab81eb518ec4",
+    "terms": "Collection gathered for the metadata-extractor project. Its README says: \"You are free to use these media files however you wish.\" The files are downloaded by tests/bin/fetch-real-samples.php and are not part of this repository.",
+    "files": [
+        {
+            "name": "jpeg-apple-iphone-4.jpg",
+            "path": "jpg/Apple iPhone 4.jpg",
+            "sha256": "724e74af3f1faa527dee17a38521a3cdc9165b73416785eacdfe5fcf32a48899",
+            "size": 338025
+        },
+        {
+            "name": "jpeg-apple-iphone-5.jpg",
+            "path": "jpg/Apple iPhone 5.jpg",
+            "sha256": "662e58cc178ebab64139d7cb6ef2fe7f23e2f18ccb96606f5f86827a653c53ba",
+            "size": 2366947
+        },
+        {
+            "name": "jpeg-google-pixel-2.jpg",
+            "path": "jpg/Google Pixel 2.jpg",
+            "sha256": "624dd02ad1550f2b504945ab0f85bbcfe4ab0a0778bb9a3ad3f1a6d636429370",
+            "size": 4360452
+        },
+        {
+            "name": "jpeg-oneplus-8.jpg",
+            "path": "jpg/OnePlus8.jpg",
+            "sha256": "29b357ee401787509f76cba53bd172867a50e2ddd7f9b9a33be689627ce8c4b7",
+            "size": 5528597
+        },
+        {
+            "name": "jpeg-samsung-galaxy-s7-edge.jpg",
+            "path": "jpg/Samsung SM-G935L (Galaxy S7 Edge).jpg",
+            "sha256": "33516b084ddb3fa7c4c40d55768b729d744fe580792335f5546a4e29cb4e71e6",
+            "size": 4167727
+        },
+        {
+            "name": "jpeg-samsung-galaxy-s4.jpg",
+            "path": "jpg/Samsung GT-I9505 (Galaxy S4).jpg",
+            "sha256": "6ab77efd68f8e5e2744cec1113bdcd037749f65c87f8267c31588050facb5aea",
+            "size": 1936020
+        },
+        {
+            "name": "jpeg-lg-nexus-4.jpg",
+            "path": "jpg/Nexus 4.jpg",
+            "sha256": "9d346d96715e81a066bfef54185ec08022321229b657ff6f7c3ca072ab2687fb",
+            "size": 2822493
+        },
+        {
+            "name": "jpeg-motorola-moto-g.jpg",
+            "path": "jpg/Motorola XT1068 (Moto G).jpg",
+            "sha256": "f465af1bf1c05cbf634725af2cd4915eb8b158ac2f4266c9388b5eabae2e3fdf",
+            "size": 1914675
+        },
+        {
+            "name": "jpeg-sony-xperia-z3.jpg",
+            "path": "jpg/Sony D6603 (Xperia Z3).jpg",
+            "sha256": "73c92cdd3a4309c862b26a12b016ec1a6e90204d70d7521cf7fd7c5179756726",
+            "size": 4946346
+        },
+        {
+            "name": "jpeg-nokia-lumia-1520.jpg",
+            "path": "jpg/Nokia Lumia 1520.jpg",
+            "sha256": "e781106e6416d6b034fec2577065f119af457d3d4cebaab5c1db5a3d4e697de0",
+            "size": 4837421
+        },
+        {
+            "name": "jpeg-android-depth-map.jpg",
+            "path": "jpg/Android Depth Map.jpg",
+            "sha256": "7134144edc25a3f85da36ac56bbd14f061aa3f4976c73ffa70c15b7582b4bb6a",
+            "size": 605282
+        },
+        {
+            "name": "jpeg-dji-phantom-4.jpg",
+            "path": "jpg/DJI Phantom 4 (1).jpg",
+            "sha256": "07136e9c9b7751ad7defb2e6af0d11bbf98dd9da3233b161dd592a6bd32c7ee0",
+            "size": 5040733
+        },
+        {
+            "name": "jpeg-ricoh-wg4-gps.jpg",
+            "path": "jpg/Ricoh WG4 GPS.jpg",
+            "sha256": "e54bb0737739ef0e143427d34ee77a831d50add965fdc33376b0f7f6681a884f",
+            "size": 4573193
+        },
+        {
+            "name": "jpeg-nikon-e995-iptc.jpg",
+            "path": "jpg/Nikon E995 (iptc).jpg",
+            "sha256": "7c00e1300e85d5c6df254e040aa07bd056aea6a8b01aed027d46260bc4eeab12",
+            "size": 781204
+        },
+        {
+            "name": "jpeg-photoshop.jpg",
+            "path": "jpg/Photoshop (1).jpg",
+            "sha256": "baf9bac723c2dd9c82b6888bdbebfebd35f3b9c48c6242bbd3e288e9588f90d3",
+            "size": 567767
+        },
+        {
+            "name": "jpeg-canon-eos-7d.jpg",
+            "path": "jpg/Canon EOS 7D.jpg",
+            "sha256": "2d7853213bcce6b000867c5a2baf610e4f373154e038f914ef683f24462f19ac",
+            "size": 347687
+        },
+        {
+            "name": "jpeg-multiple-icc-segments.jpg",
+            "path": "jpg/Multiple ICC segments.jpg",
+            "sha256": "674c7fd0c71fb55606eade555452ac166d3213cc8363f77831f2bba489cbbb88",
+            "size": 580171
+        },
+        {
+            "name": "jpeg-user-comment-encoding.jpg",
+            "path": "jpg/User Comment Encoding.jpg",
+            "sha256": "1a523f5b5e66728879b54f0794ec4a86b7b1e5e963e73a3d9d88d52fc317b47a",
+            "size": 2006177
+        },
+        {
+            "name": "heic-iphone-1034.heic",
+            "path": "heic/IMG_1034.heic",
+            "sha256": "f40b97f76a281c56e90b502762ef66ff9d34ea61696c8350257b5dc6a8797e0d",
+            "size": 1499892
+        },
+        {
+            "name": "heic-iphone-2927.heic",
+            "path": "heic/IMG_2927.HEIC",
+            "sha256": "c00f914293509bc0056c6c8827cbf4dfb089aacb632b4b510276ec95be03097d",
+            "size": 721093
+        },
+        {
+            "name": "heic-exif-at-eof.heic",
+            "path": "heic/exif-at-eof.heic",
+            "sha256": "e77bbb92482f681f7d30a3c40736ce3f1372e75f98c9516c79b72c71428e5196",
+            "size": 719479
+        },
+        {
+            "name": "heic-issue-487.heic",
+            "path": "heic/Issue 487.heic",
+            "sha256": "edb1aa1895dc2d1b3647c098f18e3671fa0166355469b2d2428274a4d8fd9801",
+            "size": 1622642
+        },
+        {
+            "name": "heif-sony-a7m4.hif",
+            "path": "heif/Sony ILCE-7M4 (A7M4).HIF",
+            "sha256": "130ec432a61de1c544ced6e784e579a1476c5da938636d4509fa99a7e3fb62d3",
+            "size": 8474624
+        },
+        {
+            "name": "avif-issue-649.avif",
+            "path": "avif/Issue 649.avif",
+            "sha256": "6d60b9824406b023935dbecfcd9a68873d80641df8551560261f2af34eba625e",
+            "size": 276794
+        },
+        {
+            "name": "mov-with-gps.mov",
+            "path": "mov/with-gps.mov",
+            "sha256": "385b236e314933a9fd37881b75571ea8bcfaae4e86fc1e708fff526897dfa55c",
+            "size": 439391
+        },
+        {
+            "name": "mov-apple-live-photo.mov",
+            "path": "mov/apple-livephoto-quicktime.mov",
+            "sha256": "dad4e44fd2daec4722f0a31f4443ed09999c1163b7eb419e2cbe9bd590a25864",
+            "size": 5217930
+        },
+        {
+            "name": "mov-xmp.mov",
+            "path": "mov/xmp480qt.mov",
+            "sha256": "f3b996265e69d64695d07f0f2d1ac9d7296e44c907422f16f6fa2eb77da2e618",
+            "size": 324431
+        },
+        {
+            "name": "mp4-with-gps.mp4",
+            "path": "mp4/with-gps.mp4",
+            "sha256": "e4bc499e4de81cb769d017a3732db01e9b9ee61d059970663d5239051041a616",
+            "size": 242752
+        },
+        {
+            "name": "mp4-nokia-6-1.mp4",
+            "path": "mp4/Nokia 6.1.mp4",
+            "sha256": "f2b8aa78afacbdd5bb724d415e5c1b80c808db81056f455c96f75f0d73c14e61",
+            "size": 5549841
+        },
+        {
+            "name": "mp4-sony-a7m3.mp4",
+            "path": "mp4/Sony ILCE-7M3 (A7M3).mp4",
+            "sha256": "9f7eca32e8492d2f0d467330c9621590778b044700af0f84e98128654de8f7de",
+            "size": 4197914
+        },
+        {
+            "name": "mp4-ftyp-3gp5.mp4",
+            "path": "mp4/ftyp3gp5.mp4",
+            "sha256": "6388853fa521e806df4d2253ebd429c76db2713d6d647135dc931fca43e48cb6",
+            "size": 1372726
+        },
+        {
+            "name": "3gp-sample.3gp",
+            "path": "3gp/sample.3gp",
+            "sha256": "5c50cc7481bc824261999fa01bc4e47e5f9d3a78f149826d9940be1b2af9c603",
+            "size": 28561
+        },
+        {
+            "name": "webp-nikon-coolpix-p7000.webp",
+            "path": "webp/Nikon Coolpix P7000.webp",
+            "sha256": "755a63652695d7e190f375c9c0697cd37c9b601cd54405c704ec8efc200e67fc",
+            "size": 474772
+        },
+        {
+            "name": "webp-vp8x.webp",
+            "path": "webp/webpvp8x.webp",
+            "sha256": "17117e3bd1828c724c3420a774188965e98fe75e97f80f0f1999a2824135857f",
+            "size": 1634530
+        },
+        {
+            "name": "png-photoshop-all-metadata.png",
+            "path": "png/photoshop-8x12-rgb24-all-metadata.png",
+            "sha256": "fe9b9f146f7d964ffa63364bd0890c4c860584f2ccba211dc052fc058e5a4c12",
+            "size": 1262
+        },
+        {
+            "name": "png-exif.png",
+            "path": "png/sampleWithExifData.png",
+            "sha256": "c15868b39709361e0681a40aea3cb278f068e7a866694040abf6113c2ca888a2",
+            "size": 11937
+        },
+        {
+            "name": "gif-animated-xmp.gif",
+            "path": "gif/pbar-ani-invalid-XMP.gif",
+            "sha256": "0b4a1a099f0be991bc07a5b5f332ef2a84cb28b593db65816b350a3c7b6cf70d",
+            "size": 7970
+        },
+        {
+            "name": "tiff-epson-scanner.tif",
+            "path": "tif/Epson PerfectionV800.tiff",
+            "sha256": "13479f6095fb784d91633ba69deb1092516820f240c2e11716c1cbc4e1553aad",
+            "size": 819606
+        },
+        {
+            "name": "psd-issue-524.psd",
+            "path": "psd/Issue 524 (java).psd",
+            "sha256": "d2df559b0a61e735b0638831a754a4881cbf864dc06f1e998e03c90472700149",
+            "size": 2421546
+        },
+        {
+            "name": "dng-lg-nexus-5x.dng",
+            "path": "dng/LG Nexus 5X.dng",
+            "sha256": "0df691a75b6c81c96abe214bb92bd1f97ad243f14bde161f1f073b6879f5e3f5",
+            "size": 24738056
+        },
+        {
+            "name": "jp2-balloon.jp2",
+            "path": "jpg2000/balloon.jp2",
+            "sha256": "c3764a441a4f4a678b6b4575022733b91320d54fcd87da913b6cd2860faf6fa3",
+            "size": 670265
+        },
+        {
+            "name": "m4a-issue-337.m4a",
+            "path": "m4a/Issue 337 (dotnet).m4a",
+            "sha256": "0729c32e400274aab548b850a9cee8455ef14565cb070dc58260b844c581fe42",
+            "size": 496318
+        },
+        {
+            "name": "mp3-issue-285.mp3",
+            "path": "mp3/Issue 285 (dotnet).mp3",
+            "sha256": "d0a6bd57a07c74191bbffd988a6a9ddb6deccdcf09759240645ad57ae66804fe",
+            "size": 5289384
+        },
+        {
+            "name": "mp3-id3.mp3",
+            "path": "mp3/chirp-5-id3.mp3",
+            "sha256": "263d7055ee25a2bfa976d47ef079c86e9672ef8b2a032492170106cc692eab34",
+            "size": 2125
+        }
+    ]
+}

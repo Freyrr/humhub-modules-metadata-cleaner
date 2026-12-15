@@ -33,7 +33,7 @@ When such a file is shared in a social network, every member who can download it
 | PNG | eXIf, tEXt, zTXt, iTXt (XMP), tIME and unknown chunks | image, transparency, colour and APNG animation chunks |
 | WebP | EXIF and XMP chunks, unknown chunks | image, alpha, ICC profile, animation |
 | GIF | comments, application extensions (XMP) | images, palettes, animation loop, ICC profile |
-| HEIC/HEIF/AVIF | EXIF and XMP items (bytes zeroed, items hidden), EXIF stored in `mime` items, C2PA/JUMBF content-credential manifests, the short video of motion photos (`mpvd` box) | all image items and properties, including rotation |
+| HEIC/HEIF/AVIF | EXIF and XMP items (bytes zeroed, items hidden), EXIF stored in `mime` items, C2PA/JUMBF content-credential manifests, the short video of motion photos (`mpvd` box), the Samsung trailer (`sefd` box: capture time, mobile country code) | all image items and properties, including rotation |
 | MP4/MOV/3GP, M4A | udta and meta boxes of the movie and of each track (GPS, device, Apple keys), XMP | all tracks and media data |
 | WebM/MKV | Tags, Attachments (cover pictures, files), segment title and date, track names; the muxing and writing application names are emptied | all tracks, clusters, cues and chapters |
 | MP3, AAC (ADTS) | ID3v2, ID3v1, APEv2 and Lyrics3 tags (title, artist, comments, pictures, encoder, dates) | audio frames |

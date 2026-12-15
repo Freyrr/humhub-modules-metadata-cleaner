@@ -71,6 +71,17 @@ first).
 
 - Cleaner tests, no HumHub needed:
   `cd tests && codecept run cleaners -c codeception.cleaners.yml`
+- Real-world samples: 44 photos, videos and audio files from real phones,
+  cameras and drones (iPhone, Pixel, Galaxy, OnePlus, DJI, Sony, Canon...),
+  with their metadata untouched, taken from the
+  [metadata-extractor-images](https://github.com/drewnoakes/metadata-extractor-images)
+  collection (free to use). They are not in the repository: download them
+  once with `php tests/bin/fetch-real-samples.php` (about 115 MB, checked
+  against the SHA-256 in `tests/codeception/_data/real-world/manifest.json`),
+  then `RealWorldSamplesTest` checks that nothing private is left, that only
+  the copyright information is kept when asked, that the pictures and sound
+  are unchanged, and that a second cleaning changes nothing. Without the
+  files these tests are skipped.
 - HumHub integration tests (unit and functional, including the permission
   tests of the log), with Docker only, from the module root of a clone of the
   [GitHub repository](https://github.com/Freyrr/humhub-modules-metadata-cleaner)
