@@ -20,7 +20,7 @@ return [
     'Keep log entries for (days)' => '日志条目保留天数',
     'Keep statistics for (months)' => '统计数据保留月数',
     'Keep the copyright information (DMCA compliance)' => '保留版权信息（符合 DMCA）',
-    'Keeps the author, copyright notice, credit and usage terms of photos and videos, and removes everything else (GPS position, device, dates, editing history...). The US copyright law (DMCA, 17 U.S.C. §1202) forbids removing this copyright management information, so keep this setting on to be DMCA compliant. Note: the author name can be personal data; untick only if you prefer to remove it as well.' => '保留照片和视频的作者、版权声明、署名和使用条款，并删除其他所有内容（GPS 位置、设备、日期、编辑历史等）。美国版权法（DMCA，17 U.S.C. §1202）禁止删除这些版权管理信息，因此请保持此设置开启以符合 DMCA。注意：作者姓名可能属于个人数据；仅当您也希望删除它时才取消勾选。',
+    'Keeps the author, copyright notice, credit and usage terms of photos, videos and music, and removes everything else (GPS position, device, dates, editing history...). The US copyright law (DMCA, 17 U.S.C. §1202) forbids removing this copyright management information, so keep this setting on to be DMCA compliant. Note: the author name can be personal data; untick only if you prefer to remove it as well.' => '保留照片、视频和音乐的作者、版权声明、署名和使用条款，并删除其他所有内容（GPS 位置、设备、日期、编辑历史等）。美国版权法（DMCA，17 U.S.C. §1202）禁止删除这些版权管理信息，因此请保持此设置开启以符合 DMCA。注意：作者姓名可能属于个人数据；仅当您也希望删除它时才取消勾选。',
     'Keep the photo orientation tag' => '保留照片方向标签',
     'Log of removed metadata' => '已删除元数据日志',
     'MIME type' => 'MIME 类型',

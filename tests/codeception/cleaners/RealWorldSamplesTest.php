@@ -44,14 +44,14 @@ class RealWorldSamplesTest extends CleanerTestCase
     private const ALLOWED_TAGS = '/^(ICC-header\d*:(DeviceManufacturer|ProfileCreator|PrimaryPlatform|ProfileCMMType|ProfileDateTime)|ICC_Profile\d*:ProfileCopyright|MPEG:(Encoder|CopyrightFlag)|(QuickTime|Track\d+):(CreateDate|ModifyDate|TrackCreateDate|TrackModifyDate|MediaCreateDate|MediaModifyDate)|IFD0:UniqueCameraModel)$/';
 
     /** The copyright information kept with keepCopyright (see CopyrightKeeper). */
-    private const COPYRIGHT_TAGS = '/^(Artist|Copyright|CopyrightNotice|By-line|Credit|Creator|Rights|UsageTerms|WebStatement|Marked|Owner|Certificate|CopyrightOwner\w*|ImageCreator\w*|Author)$/';
+    private const COPYRIGHT_TAGS = '/^(Artist|Copyright|CopyrightNotice|By-line|Credit|Creator|Rights|UsageTerms|WebStatement|Marked|Owner|Certificate|CopyrightOwner\w*|ImageCreator\w*|Author|Band|Lyricist|License)$/';
 
     /** Samples that are recognised but stored unchanged, as documented. */
     private const NOT_CLEANED = ['psd'];
 
     /** Types whose copyright information is kept (see the MANUAL); in
-     *  the others (MP3, JPEG 2000) it is removed like the rest. */
-    private const COPYRIGHT_KEPT = ['jpg', 'heic', 'hif', 'avif', 'webp', 'png', 'gif', 'tif', 'dng', 'mov', 'mp4', '3gp', 'm4a'];
+     *  the others (JPEG 2000) it is removed like the rest. */
+    private const COPYRIGHT_KEPT = ['jpg', 'heic', 'hif', 'avif', 'webp', 'png', 'gif', 'tif', 'dng', 'mov', 'mp4', '3gp', 'm4a', 'mp3', 'flac', 'ogg', 'opus'];
 
     private const IMAGE = ['jpg', 'heic', 'hif', 'avif', 'webp', 'png', 'gif', 'tif', 'dng', 'jp2'];
     private const AV = ['mov', 'mp4', '3gp', 'm4a', 'mp3'];
