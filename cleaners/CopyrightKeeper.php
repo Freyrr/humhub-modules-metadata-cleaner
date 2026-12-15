@@ -52,6 +52,18 @@ final class CopyrightKeeper
         'http://ns.useplus.org/ldf/xmp/1.0/' => ['CopyrightOwner', 'ImageCreator'],
     ];
 
+    /**
+     * Prefix written for each kept namespace. The source prefixes are not
+     * reused: two packets can bind the same prefix to different namespaces.
+     */
+    private const XMP_PREFIXES = [
+        'http://purl.org/dc/elements/1.1/' => 'dc',
+        'http://ns.adobe.com/xap/1.0/rights/' => 'xmpRights',
+        'http://ns.adobe.com/photoshop/1.0/' => 'photoshop',
+        'http://ns.adobe.com/tiff/1.0/' => 'tiff',
+        'http://ns.useplus.org/ldf/xmp/1.0/' => 'plus',
+    ];
+
     private const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
     private const PHOTOSHOP_ID = "Photoshop 3.0\x00";
     /**
@@ -317,6 +329,16 @@ final class CopyrightKeeper
      */
     public static function buildXmp(string|array $packets, int $size = 0): ?array
     {
+        try {
+            return self::rebuildXmp($packets, $size);
+        } catch (\DOMException|\ValueError) {
+            // A packet the DOM cannot copy is not kept: its block is removed as before.
+            return null;
+        }
+    }
+
+    private static function rebuildXmp(string|array $packets, int $size): ?array
+    {
         $sources = [];
         foreach ((array)$packets as $packet) {
             $source = self::parseXmp($packet);
@@ -343,20 +365,20 @@ final class CopyrightKeeper
             foreach ($source->getElementsByTagNameNS(self::RDF_NS, 'Description') as $sourceDescription) {
                 /** @var DOMElement $sourceDescription */
                 foreach ($sourceDescription->attributes as $attr) {
-                    if (self::keeps($attr->namespaceURI, $attr->localName) && !isset($names['XMP:' . $attr->nodeName])
+                    if (self::keeps($attr->namespaceURI, $attr->localName) && !isset($names['XMP:' . self::name($attr)])
                         && self::isText($attr->value)) {
-                        self::declare($description, $attr->prefix, $attr->namespaceURI);
-                        $description->setAttributeNS($attr->namespaceURI, $attr->nodeName, $attr->value);
-                        $names['XMP:' . $attr->nodeName] = true;
+                        self::declare($description, $attr->namespaceURI);
+                        $description->setAttributeNS($attr->namespaceURI, self::name($attr), $attr->value);
+                        $names['XMP:' . self::name($attr)] = true;
                     }
                 }
                 foreach ($sourceDescription->childNodes as $child) {
                     if ($child instanceof DOMElement && self::keeps($child->namespaceURI, $child->localName)
-                        && !isset($names['XMP:' . $child->nodeName])
+                        && !isset($names['XMP:' . self::name($child)])
                         && ($copy = self::copyProperty($child, $doc)) !== null) {
-                        self::declare($description, $child->prefix, $child->namespaceURI);
+                        self::declare($description, $child->namespaceURI);
                         $description->appendChild($copy);
-                        $names['XMP:' . $child->nodeName] = true;
+                        $names['XMP:' . self::name($child)] = true;
                     }
                 }
             }
@@ -402,7 +424,7 @@ final class CopyrightKeeper
      */
     private static function copyProperty(DOMElement $property, DOMDocument $doc): ?DOMElement
     {
-        $copy = $doc->createElementNS($property->namespaceURI, $property->nodeName);
+        $copy = $doc->createElementNS($property->namespaceURI, self::name($property));
         $elements = self::childElements($property);
         if ($elements === []) {
             $text = trim($property->textContent);
@@ -448,7 +470,7 @@ final class CopyrightKeeper
                         || $text === '' || !self::isText($text)) {
                         continue;
                     }
-                    $fieldCopy = $doc->createElementNS($field->namespaceURI, $field->nodeName);
+                    $fieldCopy = $doc->createElementNS($field->namespaceURI, self::name($field));
                     $fieldCopy->appendChild($doc->createTextNode($text));
                     $itemCopy->appendChild($fieldCopy);
                     $size += strlen($text);
@@ -518,11 +540,20 @@ final class CopyrightKeeper
     /**
      * Declares the namespace of a kept property once, on rdf:Description.
      */
-    private static function declare(DOMElement $description, ?string $prefix, string $namespace): void
+    private static function declare(DOMElement $description, string $namespace): void
     {
-        if ($prefix !== null && $prefix !== '' && $prefix !== 'rdf' && !$description->hasAttribute('xmlns:' . $prefix)) {
+        $prefix = self::XMP_PREFIXES[$namespace];
+        if (!$description->hasAttribute('xmlns:' . $prefix)) {
             $description->setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:' . $prefix, $namespace);
         }
+    }
+
+    /**
+     * Qualified name written for a kept node (its namespace is one of XMP_PREFIXES).
+     */
+    private static function name(\DOMNode $node): string
+    {
+        return self::XMP_PREFIXES[$node->namespaceURI] . ':' . $node->localName;
     }
 
     private static function keeps(?string $namespace, ?string $localName): bool
