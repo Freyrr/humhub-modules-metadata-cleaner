@@ -60,7 +60,8 @@ class AdminController extends Controller
             'searchModel' => $searchModel,
             'dataProvider' => $dataProvider,
             'stats' => MetadataStats::summary(),
-            'bulkState' => (new BulkCleanService($this->module))->state(),
+            // A job left running by an update from 1.0.1 or earlier gets its next batch queued.
+            'bulkState' => (new BulkCleanService($this->module))->resumeLegacyJob(),
         ]);
     }
 
@@ -93,7 +94,7 @@ class AdminController extends Controller
         $this->requirePost();
 
         $service = new BulkCleanService($this->module);
-        $state = BulkCleanService::isPageDriven() ? $service->process() : $service->state();
+        $state = BulkCleanService::isPageDriven() ? $service->process() : $service->resumeLegacyJob();
 
         return $this->asJson(self::bulkResponse($state));
     }

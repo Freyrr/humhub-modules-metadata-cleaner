@@ -38,10 +38,14 @@ class LogService
     /**
      * Writes a row when the file had metadata and the log is enabled.
      */
-    public function record(File $file, CleanResult $result, string $source, ?int $sizeBefore = null): void
+    /**
+     * @param int|null $sizeAfter size after cleaning; null for the size of $file
+     *     (an older version of a file passes its own size)
+     */
+    public function record(File $file, CleanResult $result, string $source, ?int $sizeBefore = null, ?int $sizeAfter = null): void
     {
+        $sizeAfter ??= $file->size !== null ? (int)$file->size : null;
         if ($result->format !== null) {
-            $sizeAfter = $file->size !== null ? (int)$file->size : null;
             $saved = $result->hadMetadata() && $sizeBefore !== null && $sizeAfter !== null
                 ? max(0, $sizeBefore - $sizeAfter)
                 : 0;
@@ -68,7 +72,7 @@ class LogService
             $log->format = $result->format;
             $log->metadata = self::encode($fields);
             $log->size_before = $sizeBefore;
-            $log->size_after = $file->size !== null ? (int)$file->size : null;
+            $log->size_after = $sizeAfter;
             $this->save($log);
         } catch (Throwable $e) {
             Yii::error($e, 'metadata-cleaner');
@@ -121,8 +125,9 @@ class LogService
 
     /**
      * Links a stored file to the log row written when its upload was
-     * cleaned. Matching is by content hash and uploader, so it works across
-     * requests.
+     * cleaned. Matching is by content hash and uploader (the creator of the
+     * file or, for a new version, the user who stored it), so it works
+     * across requests.
      *
      * @return bool true when a pending upload row was found and linked
      */
@@ -136,8 +141,14 @@ class LogService
             $query = MetadataLog::find()
                 ->where(['content_hash' => $file->hash_sha1, 'source' => self::SOURCE_UPLOAD, 'file_id' => null])
                 ->orderBy(['id' => SORT_ASC]);
-            if ($file->created_by !== null) {
-                $query->andWhere(['created_by' => $file->created_by]);
+            // The uploader is the creator of the file, or, for a new version
+            // of an existing file, the user who stored it (updated_by).
+            $uploaders = array_values(array_unique(array_filter(
+                [$file->created_by, $file->updated_by],
+                static fn($id) => $id !== null && $id !== '',
+            )));
+            if ($uploaders !== []) {
+                $query->andWhere(['created_by' => $uploaders]);
             }
             $log = $query->one();
             if ($log === null) {

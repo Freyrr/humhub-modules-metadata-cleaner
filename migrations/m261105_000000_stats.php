@@ -8,8 +8,8 @@ use humhub\components\Migration;
 
 /**
  * Creates the permanent statistics table: monthly counters per format and
- * outcome. Unlike the log, it is never purged, so monthly statistics survive
- * the log retention period.
+ * outcome. It is purged separately from the log (setting "Keep statistics
+ * for (months)"), so monthly statistics survive the log retention period.
  */
 class m261105_000000_stats extends Migration
 {

@@ -54,7 +54,8 @@ class CleanController extends Controller
     }
 
     /**
-     * Removes metadata from all stored files. Without --dryRun the files are
+     * Removes metadata from all stored files and their older versions
+     * (version history). Without --dryRun the files are
      * rewritten and this cannot be undone: make a backup of the file storage
      * first. Asks for confirmation unless --interactive=0 is given.
      */
@@ -73,6 +74,7 @@ class CleanController extends Controller
             $files = File::find()->where(['>', 'id', $lastId])->orderBy(['id' => SORT_ASC])->limit(max(1, $this->batch))->all();
             foreach ($files as $file) {
                 $lastId = $file->id;
+                $this->cleanVersions($file, $module, $log, $counts);
                 try {
                     if (!$file->getStore()->has()) {
                         $counts['skipped']++;
@@ -147,6 +149,47 @@ class CleanController extends Controller
         $this->stdout("Deleted $count stats buckets.\n");
 
         return ExitCode::OK;
+    }
+
+    /**
+     * Cleans the older versions of a file kept by the version history.
+     * Each cleaned version is counted on its own, like a file.
+     *
+     * @param array<string, int> $counts
+     */
+    private function cleanVersions(File $file, Module $module, LogService $log, array &$counts): void
+    {
+        Events::cleanHistoryVersions(
+            $file,
+            $module,
+            function (FileHistory $version, CleanResult $result, ?int $sizeBefore) use ($file, $log, &$counts): void {
+                if ($result->format === null) {
+                    return;
+                }
+                if ($result->changed || ($this->dryRun && $result->hadMetadata())) {
+                    $counts['cleaned']++;
+                    $this->stdout(sprintf("%s #%d %s (older version %d)\n", $this->dryRun ? 'would clean' : 'cleaned', $file->id, $file->file_name, $version->id));
+                } else {
+                    $counts['unchanged']++;
+                }
+                if (!$this->dryRun) {
+                    $log->record($file, $result, LogService::SOURCE_CONSOLE, $sizeBefore, (int)$version->size);
+                }
+            },
+            function (FileHistory $version, Throwable $e) use ($file, $log, &$counts): void {
+                if ($e instanceof SignedDocumentException) {
+                    $counts['unchanged']++;
+                    $this->stdout(sprintf("signed, not modified #%d %s (older version %d)\n", $file->id, $file->file_name, $version->id));
+                } else {
+                    $counts['failed']++;
+                    $this->stderr(sprintf("failed #%d %s (older version %d): %s\n", $file->id, $file->file_name, $version->id, $e->getMessage()), Console::FG_RED);
+                }
+                if (!$this->dryRun) {
+                    $log->recordFailure($file, (string)$file->file_name, null, $e, MetadataLog::STATUS_PASSED, LogService::SOURCE_CONSOLE, $version->size !== null ? (int)$version->size : null);
+                }
+            },
+            $this->dryRun,
+        );
     }
 
     private function dryRunFile(File $file, MetadataCleanerService $service): CleanResult

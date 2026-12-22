@@ -92,6 +92,16 @@ final class OfficeCleaner implements CleanerInterface
                     $options->collectPayloads && $old !== null ? self::fields($old) : [],
                 );
             }
+            if ($comment !== '') {
+                // The archive comment is not written back: it can hold any text.
+                $removed[] = new MetadataBlock(
+                    MetadataBlock::TYPE_OTHER,
+                    'Office:ZipComment',
+                    strlen($comment),
+                    null,
+                    $options->collectPayloads ? ['Office:ZipComment' => $comment] : [],
+                );
+            }
             if ($replacements === [] && $comment === '') {
                 return new CleanResult(FormatDetector::FORMAT_OFFICE, false, $removed);
             }
