@@ -91,7 +91,7 @@ first).
   (the scripts below and `tests/docker-compose.test.yml` are not part of the
   Marketplace package):
   `tests/bin/run-humhub-tests.sh` (Windows: `tests\bin\run-humhub-tests.cmd`).
-  It builds a runner with HumHub 1.19.5 and Codeception (a few minutes the
+  It builds a runner with HumHub 1.19.6 and Codeception (a few minutes the
   first time), starts a MariaDB container, prepares the test database, runs
   both suites and removes the database again. Arguments are passed to
   codecept, e.g. `tests/bin/run-humhub-tests.sh functional LogPrivacyCest`;
@@ -101,6 +101,57 @@ first).
   Without the scripts: `docker compose -f tests/docker-compose.test.yml run --rm --build tests`.
 - The same tests in an existing HumHub test installation, from the module's
   `tests` folder: `HUMHUB_PATH=/path/to/humhub codecept run unit,functional`
+
+### Regression tests
+
+To check the module on a new HumHub version, and that an update of the
+module keeps everything working (in the GitHub repository, with Docker):
+
+```bash
+tests/bin/run-regression-tests.sh            # Windows: tests\bin\run-regression-tests.cmd
+tests/bin/run-regression-tests.sh v1.19.6 develop
+MODULE_FROM=all tests/bin/run-regression-tests.sh
+```
+
+Without arguments it runs on HumHub 1.19.0 (the oldest supported version),
+the newest stable release (`latest`) and the next version under development
+(`develop`, an early warning before it is released). For each version:
+
+- `SchemaTest`: the tables of the module are exactly as its migrations
+  create them (columns, indexes, foreign keys, same engine and collation as
+  the HumHub tables), and the HumHub columns the module reads or writes
+  (`file`, `file_history`, `user`, `setting`) still exist with a suitable
+  type and size. The expected schema is in
+  `tests/codeception/_support/SchemaContract.php`: a new migration must
+  update it.
+- `DatabaseQueriesTest`: every query of the module runs on the real
+  database (log, statistics, activity list with each filter and sort order,
+  permission check, existing files job with older versions, daily clean-up).
+  The module catches database errors so that uploads keep working, so these
+  tests also fail when an error was only written to the log.
+- The update test (`tests/humhub-tests/upgrade.sh`): installs the previous
+  release of the module, uses it (settings changed in its form, files posted
+  in a space, log, statistics, existing files job), puts the current code in
+  its place and runs the migrations as a module update does. Then
+  `AfterUpgradeTest` checks that the schema is the one of a fresh install,
+  that every log entry, statistic, setting and stored file is unchanged, that
+  the settings read the same (formats switched off stay off), and that new
+  uploads, the activity list, the daily clean-up and the existing files job
+  work on the old data; finally the unit and functional suites run on the
+  updated installation. `MODULE_FROM=all` starts from every release tag.
+- Last, the same update test with HumHub updated too: the previous module
+  release on the oldest HumHub version, then HumHub and module updated to the
+  newest one.
+
+Single runs: `tests/bin/run-humhub-tests.sh upgrade` (previous release),
+`... upgrade v1.0.4`, `... upgrade all`, `... upgrade path/to/metadata-cleaner-1.0.0.zip`
+(a Marketplace package); `HUMHUB_VERSION=develop tests/bin/run-humhub-tests.sh`
+for another HumHub version, `HUMHUB_FROM=v1.19.0` to update HumHub as well.
+Without Docker, in a HumHub checkout with its development dependencies and
+the test database: `HUMHUB_PATH=/path/to/humhub MODULE_PATH=$PWD sh tests/humhub-tests/run.sh`
+(add `upgrade` for the update test; `HUMHUB_FROM_PATH` for an older HumHub
+checkout). The GitHub workflow `humhub-regression.yml` runs the same checks
+every Monday and on demand.
 
 ## Development
 

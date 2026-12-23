@@ -1,0 +1,20 @@
+# Update test: the module is installed at an earlier version and used
+# (SeedBeforeUpgradeTest, run with the code of that version), then its code
+# is replaced by the current one, the migrations run, and
+# AfterUpgradeTest checks the data, the settings and that everything works.
+# Driven by tests/humhub-tests/upgrade.sh, not run on its own: see
+# "Regression tests" in README.md.
+#
+# No transaction and no clean-up: the data written by the first step must
+# still be there for the second.
+
+actor: UnitTester
+modules:
+    enabled:
+        - tests\codeception\_support\CodeHelper
+        - Yii2
+    config:
+        Yii2:
+            configFile: 'codeception/config/unit.php'
+            transaction: false
+            cleanup: false

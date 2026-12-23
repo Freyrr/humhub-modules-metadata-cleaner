@@ -1,6 +1,5 @@
-# Runs the HumHub-bound tests of the module (unit and functional suites,
-# with LogPrivacyCest and the other permission tests) against HumHub 1.19.5,
-# in Docker, with one command from the module root:
+# Runs the HumHub-bound tests of the module in Docker, with one command
+# from the module root:
 #
 #   docker compose -f tests/docker-compose.test.yml run --rm --build tests
 #
@@ -8,24 +7,40 @@
 #
 #   docker compose -f tests/docker-compose.test.yml down -v
 #
-# tests/bin/run-humhub-tests.sh and tests/bin/run-humhub-tests.cmd do both.
+# tests/bin/run-humhub-tests.sh and tests/bin/run-humhub-tests.cmd do both;
+# tests/bin/run-regression-tests.sh and .cmd run every check on several
+# HumHub versions (see "Regression tests" in README.md).
+#
 # The first run builds the runner image (a few minutes); later runs reuse it.
 # Extra arguments select suites or tests, e.g.
 #   docker compose -f tests/docker-compose.test.yml run --rm tests functional LogPrivacyCest
+#   docker compose -f tests/docker-compose.test.yml run --rm tests upgrade v1.0.4
+#
+# Environment variables (all optional):
+#   HUMHUB_VERSION  HumHub to test on: tag, branch or "latest" (default v1.19.6)
+#   HUMHUB_FROM     older HumHub for the update test (HumHub updated too)
+#   PHP_VERSION     PHP of the runner (default 8.3)
+#   DB_IMAGE        database image (default mariadb:11)
+#   CACHE_KEY       change it to fetch "latest" or a branch again
 services:
   db:
-    image: mariadb:11
+    image: ${DB_IMAGE:-mariadb:11}
     environment:
       MARIADB_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: root
     # The HumHub test configuration connects to 127.0.0.1 as root/root.
     tmpfs:
       - /var/lib/mysql
 
   tests:
+    image: metadata-cleaner-tests:${HUMHUB_VERSION:-v1.19.6}${HUMHUB_FROM:+-from-}${HUMHUB_FROM:-}-php${PHP_VERSION:-8.3}
     build:
       context: humhub-tests
       args:
-        HUMHUB_VERSION: v1.19.5
+        HUMHUB_VERSION: ${HUMHUB_VERSION:-v1.19.6}
+        HUMHUB_FROM: ${HUMHUB_FROM:-}
+        PHP_VERSION: ${PHP_VERSION:-8.3}
+        CACHE_KEY: ${CACHE_KEY:-}
     depends_on: [db]
     # Shares the network of the database, so that 127.0.0.1 reaches it.
     network_mode: "service:db"
