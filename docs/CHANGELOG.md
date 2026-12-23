@@ -1,6 +1,19 @@
 Changelog
 =========
 
+1.0.11 (December 22, 2026)
+--------------------------
+- Fix: Canon CR3 raw photos are no longer taken for videos: they are stored unchanged, as MANUAL.md says. Before, only their XMP packet was removed, while the EXIF data and the GPS position in the Canon boxes stayed, and the log showed them as cleaned.
+- Enh: The *Existing files* job and the `clean` console command also clean the older versions of a file kept by the HumHub version history (for example in the Files module).
+- Fix: The *Existing files* job saves its progress after every file. A file that ends the background process is skipped and logged as an error when the job goes on, instead of stopping the job on the same batch. Two batches never run at the same time.
+- Fix: A job of the *Existing files* tab left running by an update from 1.0.1 or earlier goes on in the background queue.
+- Fix: Damaged TIFF and camera RAW files are treated as files that cannot be cleaned (rejected in *Reject the file* mode) instead of as errors of the module. The TIFF cleaner never zeroes the file header, the image data or the values of the kept tags.
+- Fix: PDF files with incremental updates: the document information of every revision is removed, also when copies are in several compressed object streams.
+- Chg: The comment of an Office or OpenDocument archive, which was already removed, is listed in the log and the statistics.
+- Chg: A new version of an existing file uploaded by another user is linked to its log entry and counted once.
+- Chg: File types added by future versions are cleaned on updated installations too, until the administrator unticks them.
+- Chg: MANUAL.md says that the GPS tracks of action cameras, drones and dashcams stay in the videos.
+
 1.0.10 (December 15, 2026)
 --------------------------
 - Chg (MG-LIST-03): The copyright setting is renamed *Keep the copyright information (author, copyright notice, credit, usage terms)* and no longer promises DMCA compliance; 17 U.S.C. §1202 is only mentioned as background in MANUAL.md. The module description and the intro of the settings page say that the copyright information of photos and videos is kept by default.

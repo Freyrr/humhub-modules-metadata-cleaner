@@ -9,6 +9,7 @@ namespace humhub\modules\metadataCleaner\services;
 use humhub\modules\file\models\File;
 use humhub\modules\file\models\FileHistory;
 use humhub\modules\metadataCleaner\cleaners\CleanResult;
+use humhub\modules\metadataCleaner\cleaners\InternalErrorException;
 use humhub\modules\metadataCleaner\cleaners\SignedDocumentException;
 use humhub\modules\metadataCleaner\Events;
 use humhub\modules\metadataCleaner\jobs\BulkCleanJob;
@@ -17,6 +18,7 @@ use humhub\modules\metadataCleaner\Module;
 use humhub\modules\queue\driver\Instant;
 use Throwable;
 use Yii;
+use yii\mutex\Mutex;
 use yii\queue\sync\Queue as SyncQueue;
 
 /**
@@ -41,6 +43,15 @@ class BulkCleanService
 
     private const SETTING_KEY = 'bulkCleanJob';
 
+    /** Lock held while a batch runs, so that two batches never run at once. */
+    private const MUTEX_NAME = 'metadata-cleaner-bulk-clean';
+
+    /** Seconds before a queued batch that found the lock taken tries again. */
+    private const BUSY_RETRY_DELAY = 10;
+
+    /** Whether the last process() call found another batch running. */
+    private bool $busy = false;
+
     /** Seconds without progress after which a queued job counts as stalled. */
     public const STALLED_AFTER = 900;
 
@@ -53,7 +64,10 @@ class BulkCleanService
      *
      * runId changes on every start, token on every start and resume.
      *
-     * @return array{status:string,runId:string,token:string,dryRun:bool,lastId:int,total:int,processed:int,cleaned:int,unchanged:int,skipped:int,failed:int,startedAt:string|null,updatedAt:string|null}
+     * currentId is the file being cleaned, 0 between files: when a batch
+     * finds it set, the process that cleaned it ended unexpectedly.
+     *
+     * @return array{status:string,runId:string,token:string,dryRun:bool,lastId:int,currentId:int,total:int,processed:int,cleaned:int,unchanged:int,skipped:int,failed:int,startedAt:string|null,updatedAt:string|null}
      */
     public function state(): array
     {
@@ -63,6 +77,7 @@ class BulkCleanService
             'token' => '',
             'dryRun' => false,
             'lastId' => 0,
+            'currentId' => 0,
             'total' => 0,
             'processed' => 0,
             'cleaned' => 0,
@@ -90,7 +105,7 @@ class BulkCleanService
         $state['dryRun'] = (bool)$state['dryRun'];
         $state['runId'] = (string)$state['runId'];
         $state['token'] = (string)$state['token'];
-        foreach (['lastId', 'total', 'processed', 'cleaned', 'unchanged', 'skipped', 'failed'] as $key) {
+        foreach (['lastId', 'currentId', 'total', 'processed', 'cleaned', 'unchanged', 'skipped', 'failed'] as $key) {
             $state[$key] = max(0, (int)$state[$key]);
         }
         $state['status'] = in_array($state['status'], [self::STATUS_RUNNING, self::STATUS_PAUSED, self::STATUS_DONE], true)
@@ -123,6 +138,7 @@ class BulkCleanService
             'token' => self::newToken(),
             'dryRun' => $dryRun,
             'lastId' => 0,
+            'currentId' => 0,
             'total' => $total,
             'processed' => 0,
             'cleaned' => 0,
@@ -224,6 +240,29 @@ class BulkCleanService
     {
         $state = $this->process(self::CHUNK_SIZE, $token);
         if ($state['status'] === self::STATUS_RUNNING && $state['token'] === $token) {
+            // When another batch still held the lock, try again a bit later.
+            $this->dispatch($state, $this->busy ? self::BUSY_RETRY_DELAY : 0);
+        }
+
+        return $state;
+    }
+
+    /**
+     * A job started by version 1.0.1 or earlier, when the admin page drove
+     * every batch, has no token and no batch in the queue: after an update
+     * made while it was running it would never go on. Queues its next batch.
+     * Called by the admin page.
+     */
+    public function resumeLegacyJob(): array
+    {
+        $state = $this->state();
+        if ($state['status'] === self::STATUS_RUNNING && $state['token'] === '' && !self::isPageDriven()) {
+            $state['token'] = self::newToken();
+            if ($state['runId'] === '') {
+                $state['runId'] = self::newToken();
+            }
+            $state['updatedAt'] = date('Y-m-d H:i:s');
+            $this->save($state);
             $this->dispatch($state);
         }
 
@@ -233,15 +272,48 @@ class BulkCleanService
     /**
      * Processes up to $limit files when the job is running.
      * Safe to call repeatedly; does nothing when paused/idle/done, or when
-     * $token is given and does not match the current run.
+     * $token is given and does not match the current run, or while another
+     * request or worker is processing a batch.
+     *
+     * The progress is saved before and after each file, so that a file that
+     * ends the process (a fatal error) is skipped and counted as failed when
+     * the job goes on, instead of stopping it on the same batch for good.
      *
      * @return array the updated state
      */
     public function process(int $limit = self::CHUNK_SIZE, ?string $token = null): array
     {
+        $this->busy = false;
         $state = $this->state();
         if ($state['status'] !== self::STATUS_RUNNING || ($token !== null && $state['token'] !== $token)) {
             return $state;
+        }
+        $mutex = $this->mutex();
+        if ($mutex !== null && !$mutex->acquire(self::MUTEX_NAME)) {
+            // Another request or worker is processing a batch.
+            $this->busy = true;
+
+            return $state;
+        }
+        try {
+            return $this->processLocked($limit, $state);
+        } finally {
+            $mutex?->release(self::MUTEX_NAME);
+        }
+    }
+
+    private function processLocked(int $limit, array $state): array
+    {
+        // Read again: the state may have changed while waiting for the lock.
+        $fresh = $this->state();
+        if ($fresh['runId'] !== $state['runId'] || $fresh['status'] !== self::STATUS_RUNNING || $fresh['token'] !== $state['token']) {
+            return $fresh;
+        }
+        $state = $fresh;
+
+        if ($state['currentId'] > $state['lastId']) {
+            // The process cleaning this file ended before finishing it.
+            $state = $this->skipInterruptedFile($state);
         }
 
         $files = File::find()
@@ -251,8 +323,10 @@ class BulkCleanService
             ->all();
 
         foreach ($files as $file) {
-            $state['lastId'] = (int)$file->id;
-            $state['processed']++;
+            $state['currentId'] = (int)$file->id;
+            if (!$this->saveProgress($state)) {
+                return $this->state();
+            }
 
             try {
                 $outcome = $this->processFile($file, (bool)$state['dryRun']);
@@ -278,18 +352,31 @@ class BulkCleanService
                 );
             }
 
+            $state['lastId'] = (int)$file->id;
+            $state['currentId'] = 0;
+            $state['processed']++;
             $state[$outcome] = ($state[$outcome] ?? 0) + 1;
         }
 
         if (count($files) < max(1, $limit)) {
             $state['status'] = self::STATUS_DONE;
         }
+        $this->saveProgress($state);
 
-        // The admin may have paused, resumed, stopped or restarted the job
-        // while this batch ran: keep that decision.
+        return $this->state();
+    }
+
+    /**
+     * Saves the progress of the current run, keeping what the admin decided
+     * meanwhile (pause, resume, stop, restart).
+     *
+     * @return bool false when the run was stopped or replaced: stop working
+     */
+    private function saveProgress(array $state): bool
+    {
         $latest = $this->state();
         if ($latest['runId'] !== $state['runId'] || $latest['status'] === self::STATUS_IDLE) {
-            return $latest;
+            return false;
         }
         if ($latest['status'] !== self::STATUS_RUNNING || $latest['token'] !== $state['token']) {
             if ($state['status'] !== self::STATUS_DONE) {
@@ -297,30 +384,74 @@ class BulkCleanService
             }
             $state['token'] = $latest['token'];
         }
-
         $state['updatedAt'] = date('Y-m-d H:i:s');
         $this->save($state);
+
+        return true;
+    }
+
+    /**
+     * Counts the file whose cleaning never ended as failed and moves past it.
+     * Its content was not changed: the cleaned copy only replaces it once
+     * complete.
+     */
+    private function skipInterruptedFile(array $state): array
+    {
+        $id = $state['currentId'];
+        $error = new InternalErrorException('The cleaning of this file ended unexpectedly (for example a fatal error or a time limit); the file was skipped.');
+        $file = File::findOne(['id' => $id]);
+        $logId = null;
+        if ($file !== null && !$state['dryRun']) {
+            $logId = (new LogService($this->module))->recordFailure(
+                $file,
+                (string)$file->file_name,
+                null,
+                $error,
+                MetadataLog::STATUS_PASSED,
+                LogService::SOURCE_ADMIN,
+            );
+        }
+        Events::logFailure($error, 'existing files job, file skipped', $logId, $id);
+
+        $state['lastId'] = $id;
+        $state['currentId'] = 0;
+        $state['processed']++;
+        $state['failed']++;
+        $this->saveProgress($state);
 
         return $state;
     }
 
+    private function mutex(): ?Mutex
+    {
+        try {
+            $mutex = Yii::$app->get('mutex', false);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $mutex instanceof Mutex ? $mutex : null;
+    }
+
     /**
-     * Cleans (or dry-runs) a single file and returns the outcome bucket:
-     * cleaned, unchanged, skipped or failed.
+     * Cleans (or dry-runs) a single file and its older versions, and returns
+     * the outcome bucket: cleaned, unchanged, skipped or failed.
      */
     private function processFile(File $file, bool $dryRun): string
     {
+        $versions = $this->processVersions($file, $dryRun);
+
         if (!$file->getStore()->has()) {
-            return 'skipped';
+            return $versions ?? 'skipped';
         }
 
         if ($dryRun) {
-            $result = $this->dryRunFile($file);
+            $result = Events::dryRunStored($file, $this->module);
             if ($result->format === null) {
-                return 'skipped';
+                return $versions ?? 'skipped';
             }
 
-            return $result->hadMetadata() ? 'cleaned' : 'unchanged';
+            return $result->hadMetadata() || $versions === 'cleaned' ? 'cleaned' : 'unchanged';
         }
 
         $sizeBefore = $file->size !== null ? (int)$file->size : null;
@@ -332,35 +463,66 @@ class BulkCleanService
         (new LogService($this->module))->record($file, $result, LogService::SOURCE_ADMIN, $sizeBefore);
 
         if ($result->format === null) {
-            return 'skipped';
+            return $versions ?? 'skipped';
         }
 
-        return $result->changed ? 'cleaned' : 'unchanged';
+        return $result->changed || $versions === 'cleaned' ? 'cleaned' : 'unchanged';
     }
 
-    private function dryRunFile(File $file): CleanResult
+    /**
+     * Cleans the older versions of a file (version history). A version that
+     * cannot be cleaned is logged and kept unchanged; it does not stop the
+     * file itself from being cleaned.
+     *
+     * @return string|null cleaned or unchanged, null when the file has no version of a handled format
+     */
+    private function processVersions(File $file, bool $dryRun): ?string
     {
-        $tmp = Events::copyToTemp($file, $this->module);
-        if ($tmp === null) {
-            return CleanResult::notHandled();
-        }
-        try {
-            return $this->module->getCleanerService()->cleanPath($tmp);
-        } finally {
-            @unlink($tmp);
-        }
+        $outcome = null;
+        $log = new LogService($this->module);
+        Events::cleanHistoryVersions(
+            $file,
+            $this->module,
+            function (FileHistory $version, CleanResult $result, ?int $sizeBefore) use ($file, $dryRun, $log, &$outcome): void {
+                if ($result->format === null) {
+                    return;
+                }
+                if ($dryRun ? $result->hadMetadata() : $result->changed) {
+                    $outcome = 'cleaned';
+                } else {
+                    $outcome ??= 'unchanged';
+                }
+                if (!$dryRun) {
+                    $log->record($file, $result, LogService::SOURCE_ADMIN, $sizeBefore, (int)$version->size);
+                }
+            },
+            function (FileHistory $version, Throwable $e) use ($file, $dryRun, $log): void {
+                $logId = null;
+                if (!$dryRun) {
+                    $logId = $log->recordFailure($file, (string)$file->file_name, null, $e, MetadataLog::STATUS_PASSED, LogService::SOURCE_ADMIN, $version->size !== null ? (int)$version->size : null);
+                }
+                Events::logFailure($e, $dryRun ? 'existing files job, older version, dry run' : 'existing files job, older version kept unchanged', $logId, (int)$file->id);
+            },
+            $dryRun,
+        );
+
+        return $outcome;
     }
 
     /**
      * Queues the next batch, unless the admin page drives the job.
      */
-    private function dispatch(array $state): void
+    private function dispatch(array $state, int $delay = 0): void
     {
         if (self::isPageDriven()) {
             return;
         }
         try {
-            Yii::$app->queue->push(new BulkCleanJob(['token' => $state['token']]));
+            $queue = Yii::$app->queue;
+            if ($delay > 0 && $queue instanceof \yii\queue\Queue) {
+                $queue = $queue->delay($delay);
+            }
+            $queue->push(new BulkCleanJob(['token' => $state['token']]));
         } catch (Throwable $e) {
             Yii::error($e, 'metadata-cleaner');
         }

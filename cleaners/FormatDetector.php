@@ -88,6 +88,13 @@ final class FormatDetector
     /** ftyp major brands of MP4, MOV and 3GP files. */
     private const VIDEO_BRANDS = ['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'M4V ', 'M4VP', 'qt  ', '3gp4', '3gp5', '3gp6', '3gp7', '3gs7', '3g2a', '3g2b', '3g2c', 'dash', 'MSNV', 'f4v '];
 
+    /**
+     * ftyp brands of ISO-BMFF files that are not videos the module can clean:
+     * Canon CR3 raw photos keep their EXIF and GPS in vendor boxes the video
+     * cleaner does not know, so they are left as they are.
+     */
+    private const NOT_VIDEO_BRANDS = ['crx '];
+
     /** Top-level boxes that can start a QuickTime file without ftyp. */
     private const QUICKTIME_START_BOXES = ['moov', 'mdat', 'wide', 'free', 'skip', 'pnot'];
 
@@ -136,6 +143,10 @@ final class FormatDetector
         if (substr($head, 8, 2) === 'CR') {
             return self::TYPE_RAW;
         }
+        if (strlen($head) < 8) {
+            // Too short to hold a directory: the TIFF cleaner refuses it.
+            return self::FORMAT_TIFF;
+        }
         $u16 = $head[0] === 'I' ? 'v' : 'n';
         $u32 = $head[0] === 'I' ? 'V' : 'N';
         $offset = unpack($u32, $head, 4)[1];
@@ -143,6 +154,9 @@ final class FormatDetector
             return self::FORMAT_TIFF;
         }
         $count = unpack($u16, str_pad((string)fread($fh, 2), 2, "\x00"))[1];
+        if ($count === 0) {
+            return self::FORMAT_TIFF;
+        }
         $entries = (string)fread($fh, min(self::MAX_IFD0_BYTES, $count * 12));
         $tags = [];
         for ($p = 0; $p + 12 <= strlen($entries); $p += 12) {
@@ -249,13 +263,16 @@ final class FormatDetector
         return null;
     }
 
-    private static function detectIsoBmff(string $head): string
+    private static function detectIsoBmff(string $head): ?string
     {
         $size = unpack('N', substr($head, 0, 4))[1];
         $brands = [substr($head, 8, 4)];
         $end = min(strlen($head), max(16, $size));
         for ($i = 16; $i + 4 <= $end; $i += 4) {
             $brands[] = substr($head, $i, 4);
+        }
+        if (array_intersect(self::NOT_VIDEO_BRANDS, $brands)) {
+            return null;
         }
         // The major brand decides. Compatible brands only count when the major
         // brand is not a known video brand.

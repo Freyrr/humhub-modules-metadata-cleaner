@@ -133,9 +133,13 @@ final class TiffCleaner implements CleanerInterface
         }
         $out = substr_replace($out, pack($this->u32, $newOffsets[0]), 4, 4);
 
+        // The header (byte order, magic number, first directory offset) is
+        // never zeroed; neither are the image data and the values of the
+        // kept tags: only the parts of a removed range outside them are.
+        $this->protected[] = [0, 8];
         foreach ($this->zero as [$start, $length]) {
-            if ($length > 0 && !$this->overlapsProtected($start, $length)) {
-                $out = substr_replace($out, str_repeat("\x00", $length), $start, $length);
+            foreach ($this->unprotectedParts($start, $length) as [$partStart, $partLength]) {
+                $out = substr_replace($out, str_repeat("\x00", $partLength), $partStart, $partLength);
             }
         }
 
@@ -293,8 +297,8 @@ final class TiffCleaner implements CleanerInterface
             $length = (self::TYPE_SIZES[$type] ?? 1) * $n;
             $outOfLine = $length > 4;
             $dataOffset = $outOfLine ? $this->u32($p + 8) : $p + 8;
-            if ($outOfLine && $dataOffset + $length > strlen($this->data)) {
-                throw new CleanerException('TIFF value outside of the file.');
+            if ($outOfLine && ($dataOffset < 8 || $dataOffset + $length > strlen($this->data))) {
+                throw new CleanerException('TIFF value outside of the file data.');
             }
             $list[] = [
                 'tag' => $this->u16($p),
@@ -389,15 +393,39 @@ final class TiffCleaner implements CleanerInterface
             || ($tag >= self::DNG_RANGE[0] && $tag <= self::DNG_RANGE[1] && !in_array($tag, self::DNG_DROP, true)));
     }
 
-    private function overlapsProtected(int $start, int $length): bool
+    /**
+     * The parts of a byte range that overlap no protected range.
+     *
+     * @return list<array{0: int, 1: int}> offset and length of each part
+     */
+    private function unprotectedParts(int $start, int $length): array
     {
+        $parts = $length > 0 ? [[$start, $start + $length]] : [];
         foreach ($this->protected as [$pStart, $pLength]) {
-            if ($start < $pStart + $pLength && $pStart < $start + $length) {
-                return true;
+            if ($pLength <= 0) {
+                continue;
+            }
+            $pEnd = $pStart + $pLength;
+            $next = [];
+            foreach ($parts as [$a, $b]) {
+                if ($pEnd <= $a || $pStart >= $b) {
+                    $next[] = [$a, $b];
+                    continue;
+                }
+                if ($a < $pStart) {
+                    $next[] = [$a, $pStart];
+                }
+                if ($pEnd < $b) {
+                    $next[] = [$pEnd, $b];
+                }
+            }
+            $parts = $next;
+            if ($parts === []) {
+                break;
             }
         }
 
-        return false;
+        return array_map(static fn($p) => [$p[0], $p[1] - $p[0]], $parts);
     }
 
     private function u16(int $p): int

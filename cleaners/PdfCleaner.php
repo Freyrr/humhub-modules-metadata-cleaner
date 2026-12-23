@@ -181,17 +181,23 @@ final class PdfCleaner implements CleanerInterface
             $patches[$start] = '<<' . str_repeat(' ', $end - $start - 4) . '>>';
             $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'PDF:Info', $end - $start, null, $options->collectPayloads ? (new PdfReader())->info($text) : []);
         }
-        if (!$found) {
-            $this->cleanInfoInObjectStreams($num, $patches, $removed, $options);
-        }
+        // Other revisions can keep a copy of the dictionary in a compressed
+        // object stream: those are emptied as well.
+        $this->cleanInfoInObjectStreams($num, $patches, $removed, $options, $found);
     }
 
     /**
-     * The information dictionary is inside a compressed object stream: the
-     * stream is decompressed, the dictionary emptied, and the stream
-     * compressed again into exactly the same number of bytes.
+     * The information dictionary is inside compressed object streams: each
+     * stream that holds it is decompressed, the dictionary emptied, and the
+     * stream compressed again into exactly the same number of bytes. Every
+     * object stream is checked, as each revision of the file can have its
+     * own copy.
+     *
+     * @param bool $found whether a copy was already found: an entry with the
+     *     same number that is not a dictionary, or a stream that cannot be
+     *     read, is then left alone instead of refusing the file
      */
-    private function cleanInfoInObjectStreams(int $num, array &$patches, array &$removed, CleanOptions $options): void
+    private function cleanInfoInObjectStreams(int $num, array &$patches, array &$removed, CleanOptions $options, bool $found): void
     {
         foreach ($this->objects as $object) {
             $dict = $this->objectDict($object);
@@ -199,12 +205,22 @@ final class PdfCleaner implements CleanerInterface
                 continue;
             }
             $stream = $this->stream($object, $dict);
-            if ($stream === null) {
+            if ($stream === null || isset($patches[$stream[0]])) {
                 continue;
             }
-            $decoded = $this->decode($dict[2], substr($this->data, $stream[0], $stream[1]));
             if (!preg_match('#/First\s+([0-9]+)#', $dict[2], $first) || !preg_match('#/N\s+([0-9]+)#', $dict[2], $count)) {
+                if ($found) {
+                    continue;
+                }
                 throw new CleanerException('Invalid object stream.');
+            }
+            try {
+                $decoded = $this->decode($dict[2], substr($this->data, $stream[0], $stream[1]));
+            } catch (CleanerException $e) {
+                if ($found) {
+                    continue;
+                }
+                throw $e;
             }
             $numbers = preg_split('/\s+/', trim(substr($decoded, 0, (int)$first[1])));
             for ($i = 0; $i + 1 < count($numbers) && $i < 2 * (int)$count[1]; $i += 2) {
@@ -213,18 +229,21 @@ final class PdfCleaner implements CleanerInterface
                 }
                 $at = $this->skipSpace((int)$first[1] + (int)$numbers[$i + 1], $decoded);
                 if (substr($decoded, $at, 2) !== '<<') {
+                    if ($found) {
+                        break;
+                    }
                     throw new CleanerException('Information dictionary is not a dictionary.');
                 }
+                $found = true;
                 $end = $this->dictEnd($at, $decoded);
                 $text = substr($decoded, $at, $end - $at);
                 if (trim(substr($text, 2, -2)) === '') {
-                    return;
+                    break;
                 }
                 $decoded = substr_replace($decoded, '<<' . str_repeat(' ', $end - $at - 4) . '>>', $at, $end - $at);
                 $patches[$stream[0]] = self::deflateToLength($decoded, $stream[1]);
                 $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'PDF:Info', $end - $at, null, $options->collectPayloads ? (new PdfReader())->info($text) : []);
-
-                return;
+                break;
             }
         }
     }

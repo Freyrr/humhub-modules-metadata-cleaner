@@ -8,6 +8,7 @@ namespace humhub\modules\metadataCleaner;
 
 use humhub\helpers\Html;
 use humhub\modules\file\models\File;
+use humhub\modules\file\models\FileHistory;
 use humhub\modules\file\models\FileUpload;
 use humhub\modules\metadataCleaner\cleaners\CleanerException;
 use humhub\modules\metadataCleaner\cleaners\CleanResult;
@@ -297,6 +298,102 @@ class Events
     }
 
     /**
+     * Cleans the older versions of a file kept by the HumHub version history
+     * (FileHistory, for example the versions of the Files module) and
+     * updates their hash and size. They are only cleaned by the existing
+     * files job and the console command: a new version is cleaned when it
+     * is stored, before it can become an older one.
+     *
+     * Each version is handled on its own: an error leaves that version
+     * unchanged and is passed to $onError, the other versions are cleaned.
+     *
+     * @param callable(FileHistory, CleanResult, int|null): void $onResult called for each version handled
+     * @param callable(FileHistory, Throwable): void $onError called for each version that could not be cleaned
+     * @param bool $dryRun only report what would change
+     */
+    public static function cleanHistoryVersions(File $file, Module $module, callable $onResult, callable $onError, bool $dryRun = false): void
+    {
+        if ($file->id === null) {
+            return;
+        }
+        /** @var FileHistory[] $versions */
+        $versions = FileHistory::find()->where(['file_id' => $file->id])->orderBy(['id' => SORT_ASC])->all();
+        foreach ($versions as $version) {
+            try {
+                $variant = $version->getFileVariantId();
+                if (!$file->getStore()->has($variant)) {
+                    continue;
+                }
+                $sizeBefore = $version->size !== null ? (int)$version->size : null;
+                $result = $dryRun
+                    ? self::dryRunStored($file, $module, $variant)
+                    : self::cleanStoredVariant($file, $module, $variant, $version);
+                $onResult($version, $result, $sizeBefore);
+            } catch (Throwable $e) {
+                $onError($version, $e);
+            }
+        }
+    }
+
+    /**
+     * Cleans a copy of stored content without writing anything back.
+     *
+     * @param string|null $variant null for the current content
+     */
+    public static function dryRunStored(File $file, Module $module, ?string $variant = null): CleanResult
+    {
+        $tmp = self::copyToTemp($file, $module, $variant);
+        if ($tmp === null) {
+            return CleanResult::notHandled();
+        }
+        try {
+            return $module->getCleanerService()->cleanPath($tmp);
+        } finally {
+            @unlink($tmp);
+        }
+    }
+
+    /**
+     * Cleans one stored older version of a file and updates its history entry.
+     */
+    private static function cleanStoredVariant(File $file, Module $module, string $variant, FileHistory $version): CleanResult
+    {
+        $tmp = self::copyToTemp($file, $module, $variant);
+        if ($tmp === null) {
+            return CleanResult::notHandled();
+        }
+        $original = $tmp . '.orig';
+        if (!@link($tmp, $original) && !@copy($tmp, $original)) {
+            @unlink($tmp);
+            throw new InternalErrorException('Cannot keep a copy of the original file.');
+        }
+        try {
+            $result = $module->getCleanerService()->cleanPath($tmp);
+            if ($result->changed) {
+                try {
+                    $file->getStore()->setByPath($tmp, $variant);
+                    $version->updateAttributes([
+                        'hash_sha1' => sha1_file($tmp),
+                        'size' => filesize($tmp),
+                    ]);
+                } catch (Throwable $e) {
+                    try {
+                        $file->getStore()->setByPath($original, $variant);
+                    } catch (Throwable $restoreError) {
+                        Yii::error($restoreError, 'metadata-cleaner');
+                    }
+                    throw new InternalErrorException('Cannot store the cleaned version; the original was written back: ' . $e->getMessage(), 0, $e);
+                }
+            }
+
+            return $result;
+        } finally {
+            @unlink($tmp);
+            @unlink($original);
+        }
+    }
+
+    /**
      * Hash of the stored content as recorded in the database now, not the
      * one of the (possibly old) model in memory.
      */
@@ -344,12 +441,13 @@ class Events
      * cannot be read, the whole content is copied and the detection runs on
      * the temporary file as before.
      *
+     * @param string|null $variant stored variant to copy, null for the current content
      * @return string|null path of the temporary file, or null when the copy was skipped
      * @throws CleanerException
      */
-    public static function copyToTemp(File $file, Module $module): ?string
+    public static function copyToTemp(File $file, Module $module, ?string $variant = null): ?string
     {
-        $in = $file->getStore()->getContentStream();
+        $in = $file->getStore()->getContentStream($variant);
         if (!is_resource($in)) {
             throw new InternalErrorException('Cannot read file.');
         }

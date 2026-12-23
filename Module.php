@@ -23,6 +23,8 @@ use yii\helpers\Url;
  * - keepCopyright: keep the copyright information (author, copyright notice, credit, usage terms), on by default
  * - onError: one of the ON_ERROR_* constants
  * - formats: comma-separated FormatDetector::FORMAT_* values to clean (default: all)
+ * - formatsKnown: the formats the settings page offered when "formats" was
+ *   saved; formats added later are cleaned until the admin unticks them
  */
 class Module extends \humhub\components\Module
 {
@@ -34,6 +36,12 @@ class Module extends \humhub\components\Module
     public const ON_ERROR_PASS = 'pass';
     /** On any error the file is rejected. */
     public const ON_ERROR_REJECT = 'reject';
+
+    /**
+     * Formats offered by the settings page up to version 1.0.10, which did
+     * not save the "formatsKnown" setting.
+     */
+    public const FORMATS_UNTIL_1_0_10 = ['jpeg', 'png', 'webp', 'gif', 'heif', 'video', 'audio', 'tiff', 'raw', 'pdf', 'office', 'svg'];
 
     public const DEFAULT_RETENTION_DAYS = 30;
     public const DEFAULT_STATS_RETENTION_MONTHS = 3;
@@ -87,8 +95,30 @@ class Module extends \humhub\components\Module
         if ($value === null) {
             return FormatDetector::ALL_FORMATS;
         }
+        $enabled = explode(',', (string)$value);
+        // Formats added by a later version than the one that saved the
+        // setting are on, like on a new installation: the admin never had
+        // the choice to untick them.
+        $known = $this->settings->get('formatsKnown');
+        $known = $known === null ? self::FORMATS_UNTIL_1_0_10 : explode(',', (string)$known);
+        $added = array_diff(FormatDetector::ALL_FORMATS, $known);
 
-        return array_values(array_intersect(FormatDetector::ALL_FORMATS, explode(',', (string)$value)));
+        return array_values(array_filter(
+            FormatDetector::ALL_FORMATS,
+            static fn($format) => in_array($format, $enabled, true) || in_array($format, $added, true),
+        ));
+    }
+
+    /**
+     * Saves the formats to clean, with the list of formats the settings page
+     * offered, so that a later version can tell its new formats apart.
+     *
+     * @param string[] $formats
+     */
+    public function setEnabledFormats(array $formats): void
+    {
+        $this->settings->set('formats', implode(',', array_intersect(FormatDetector::ALL_FORMATS, $formats)));
+        $this->settings->set('formatsKnown', implode(',', FormatDetector::ALL_FORMATS));
     }
 
     public function getCleanerService(): MetadataCleanerService

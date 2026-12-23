@@ -131,7 +131,7 @@ class ConfigureForm extends Model
         $settings->set('keepOrientation', (bool)$this->keepOrientation ? 1 : 0);
         $settings->set('keepCopyright', (bool)$this->keepCopyright ? 1 : 0);
         $settings->set('onError', $this->onError);
-        $settings->set('formats', implode(',', array_intersect(FormatDetector::ALL_FORMATS, (array)$this->formats)));
+        $this->module->setEnabledFormats((array)$this->formats);
 
         return true;
     }
