@@ -1,0 +1,87 @@
+name: HumHub regression tests
+
+# The HumHub-bound tests of the module on several HumHub versions: schema
+# and queries (unit), pages and permissions (functional), and the update
+# from earlier releases of the module, with and without a HumHub update.
+# Same checks as tests/bin/run-regression-tests.sh, see "Regression tests"
+# in README.md. Weekly, so that a new HumHub release or a change in its
+# development branch is noticed, and on demand from the Actions tab.
+
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      module_from:
+        description: 'Earlier module version for the update test (previous, all, or a tag)'
+        default: previous
+
+jobs:
+  humhub:
+    name: HumHub ${{ matrix.humhub }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        humhub: ['v1.19.0', 'latest', 'develop']
+    services:
+      db:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: --health-cmd="healthcheck.sh --connect" --health-interval=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: intl, zip, gd, pdo_mysql, exif, bcmath, ldap
+          tools: composer
+
+      - name: Install the database client and exiftool
+        run: sudo apt-get update && sudo apt-get install -y mariadb-client libimage-exiftool-perl
+
+      - name: Install HumHub ${{ matrix.humhub }}
+        run: sh tests/humhub-tests/install-humhub.sh "${{ matrix.humhub }}" "$RUNNER_TEMP/humhub"
+
+      - name: Unit and functional suites
+        run: HUMHUB_PATH="$RUNNER_TEMP/humhub" MODULE_PATH="$GITHUB_WORKSPACE" sh tests/humhub-tests/run.sh
+
+      - name: Update of the module
+        run: HUMHUB_PATH="$RUNNER_TEMP/humhub" MODULE_PATH="$GITHUB_WORKSPACE" sh tests/humhub-tests/run.sh upgrade "${{ inputs.module_from || 'previous' }}"
+
+  humhub-update:
+    name: Update of HumHub v1.19.0 to latest
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: --health-cmd="healthcheck.sh --connect" --health-interval=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: intl, zip, gd, pdo_mysql, exif, bcmath, ldap
+          tools: composer
+
+      - name: Install the database client and exiftool
+        run: sudo apt-get update && sudo apt-get install -y mariadb-client libimage-exiftool-perl
+
+      - name: Install HumHub v1.19.0 and the latest release
+        run: |
+          sh tests/humhub-tests/install-humhub.sh v1.19.0 "$RUNNER_TEMP/humhub-from"
+          sh tests/humhub-tests/install-humhub.sh latest "$RUNNER_TEMP/humhub"
+
+      - name: Update of HumHub and module together
+        run: HUMHUB_FROM_PATH="$RUNNER_TEMP/humhub-from" HUMHUB_PATH="$RUNNER_TEMP/humhub" MODULE_PATH="$GITHUB_WORKSPACE" sh tests/humhub-tests/run.sh upgrade "${{ inputs.module_from || 'previous' }}"
