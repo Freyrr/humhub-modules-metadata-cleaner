@@ -46,6 +46,10 @@ class AfterUpgradeTest extends HumHubDbTestCase
 
     protected function _before()
     {
+        $skip = UpgradeSnapshot::skipReason('check');
+        if ($skip !== null) {
+            $this->markTestSkipped($skip);
+        }
         parent::_before();
         $this->snapshot = UpgradeSnapshot::load();
         codecept_debug('Updated from ' . $this->snapshot['version'] . ' (HumHub ' . $this->snapshot['humhub'] . ') to ' . $this->module()->getVersion() . ' (HumHub ' . Yii::$app->version . ')');
@@ -55,6 +59,9 @@ class AfterUpgradeTest extends HumHubDbTestCase
 
     protected function _after()
     {
+        if (!isset($this->errors)) {
+            return;
+        }
         $this->errors->stop();
         Yii::$app->user->logout();
         parent::_after();
