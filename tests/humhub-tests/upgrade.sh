@@ -108,7 +108,7 @@ run_one() {
     fi
     codecept="$HUMHUB/protected/vendor/bin/codecept"
     (cd "$MODULE/tests" && HUMHUB_PATH="$HUMHUB" "$codecept" build > /dev/null \
-        && HUMHUB_PATH="$HUMHUB" "$codecept" run upgrade SeedBeforeUpgradeTest "$@")
+        && METADATA_CLEANER_UPGRADE_STEP=seed HUMHUB_PATH="$HUMHUB" "$codecept" run upgrade SeedBeforeUpgradeTest "$@")
 
     # 2. The update: current code (and HumHub), then the migrations.
     rm -rf "$HUMHUB/protected/modules/metadata-cleaner"
@@ -121,7 +121,7 @@ run_one() {
     (cd "$MODULE/tests" && HUMHUB_PATH="$HUMHUB" "$codecept" build > /dev/null)
 
     # 3. Checks after the update.
-    (cd "$MODULE/tests" && HUMHUB_PATH="$HUMHUB" "$codecept" run upgrade AfterUpgradeTest "$@")
+    (cd "$MODULE/tests" && METADATA_CLEANER_UPGRADE_STEP=check HUMHUB_PATH="$HUMHUB" "$codecept" run upgrade AfterUpgradeTest "$@")
 
     # 4. The whole unit and functional suites on the updated installation.
     if [ "${UPGRADE_SKIP_SUITES:-0}" != "1" ]; then

@@ -143,6 +143,9 @@ the newest stable release (`latest`) and the next version under development
   release on the oldest HumHub version, then HumHub and module updated to the
   newest one.
 
+The `upgrade` suite is only run by the update test: in a normal
+`codecept run` its two tests are skipped.
+
 Single runs: `tests/bin/run-humhub-tests.sh upgrade` (previous release),
 `... upgrade v1.0.4`, `... upgrade all`, `... upgrade path/to/metadata-cleaner-1.0.0.zip`
 (a Marketplace package); `HUMHUB_VERSION=develop tests/bin/run-humhub-tests.sh`

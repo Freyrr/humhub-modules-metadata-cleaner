@@ -28,6 +28,15 @@ class SeedBeforeUpgradeTest extends HumHubDbTestCase
 {
     private const NS = 'humhub\\modules\\metadataCleaner\\';
 
+    protected function _before()
+    {
+        $skip = UpgradeSnapshot::skipReason('seed');
+        if ($skip !== null) {
+            $this->markTestSkipped($skip);
+        }
+        parent::_before();
+    }
+
     public function testUseTheEarlierVersion(): void
     {
         $module = Yii::$app->getModule('metadata-cleaner');

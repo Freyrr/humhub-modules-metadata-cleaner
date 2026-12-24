@@ -18,6 +18,28 @@ final class UpgradeSnapshot
 {
     public const GETTERS = ['getLogMode', 'getLogRetentionDays', 'getStatsRetentionMonths', 'getKeepOrientation', 'getKeepCopyright', 'getOnError', 'getEnabledFormats'];
 
+    /** Set by tests/humhub-tests/upgrade.sh to the step it runs: seed or check. */
+    public const STEP_VARIABLE = 'METADATA_CLEANER_UPGRADE_STEP';
+
+    /**
+     * Reason to skip a step of the update test, or null to run it. Both
+     * steps only run when tests/humhub-tests/upgrade.sh starts them: in a
+     * normal test run (codecept run) the seed step would empty the tables
+     * of the module and the check step has no earlier version to compare
+     * with (MG-QUAL-06).
+     */
+    public static function skipReason(string $step): ?string
+    {
+        if (getenv(self::STEP_VARIABLE) !== $step) {
+            return 'Step of the update test, run by tests/humhub-tests/upgrade.sh only.';
+        }
+        if ($step === 'check' && !is_file(self::path())) {
+            return 'No snapshot: run SeedBeforeUpgradeTest with the earlier version first (tests/humhub-tests/upgrade.sh).';
+        }
+
+        return null;
+    }
+
     public static function path(): string
     {
         return codecept_output_dir('upgrade-snapshot.json');

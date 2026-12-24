@@ -1,6 +1,11 @@
 Changelog
 =========
 
+Unreleased
+----------
+- Chg (MG-QUAL-06): The two steps of the update test (`upgrade` suite) are skipped in a normal test run and only run when `tests/humhub-tests/upgrade.sh` starts them, so `codecept run` stays green. Before, `AfterUpgradeTest` failed with "No snapshot" and `SeedBeforeUpgradeTest` emptied the module tables of the test database.
+- Enh: Regression tests for new HumHub versions: the schema of the module tables and the HumHub columns the module uses (`SchemaTest`), every database query of the module (`DatabaseQueriesTest`), and the update from earlier releases (`tests/bin/run-regression-tests.sh`, in the GitHub repository).
+
 1.0.11 (December 22, 2026)
 --------------------------
 - Fix: Canon CR3 raw photos are no longer taken for videos: they are stored unchanged, as MANUAL.md says. Before, only their XMP packet was removed, while the EXIF data and the GPS position in the Canon boxes stayed, and the log showed them as cleaned.
