@@ -1,8 +1,8 @@
 Changelog
 =========
 
-1.0.12 (December 24, 2026)
---------------------------
+Unreleased
+----------
 - Chg (MG-QUAL-06): The two steps of the update test (`upgrade` suite) are skipped in a normal test run and only run when `tests/humhub-tests/upgrade.sh` starts them, so `codecept run` stays green. Before, `AfterUpgradeTest` failed with "No snapshot" and `SeedBeforeUpgradeTest` emptied the module tables of the test database.
 - Enh: Regression tests for new HumHub versions: the schema of the module tables and the HumHub columns the module uses (`SchemaTest`), every database query of the module (`DatabaseQueriesTest`), and the update from earlier releases (`tests/bin/run-regression-tests.sh`, in the GitHub repository).
 
