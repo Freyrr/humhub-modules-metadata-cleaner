@@ -245,7 +245,7 @@ final class OfficeCleaner implements CleanerInterface
         if ($xml === null) {
             throw new CleanerException('Cannot read the EPUB package document.');
         }
-        [$cleaned, $fields] = EpubPackage::clean($xml, $options->keepCopyright);
+        [$cleaned, $fields] = EpubPackage::clean($xml, $options->keepCopyright, isset($byName[EpubPackage::ENCRYPTION_ENTRY]));
         if ($cleaned !== null) {
             $replacements[$package] = $cleaned;
             $this->epubFields[$package] = $fields;

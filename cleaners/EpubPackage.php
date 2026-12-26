@@ -21,6 +21,12 @@ use DOMNode;
  * - the identifier the package names as unique-identifier, the titles and
  *   the languages;
  * - dcterms:modified (EPUB 3) and the cover image reference (EPUB 2);
+ * - the properties that tell readers how to show the book: fixed layout,
+ *   orientation, spreads, media overlays, writing mode, reader-specific
+ *   layout options and the accessibility description;
+ * - every identifier when the archive has obfuscated fonts
+ *   (META-INF/encryption.xml), because the key of some obfuscation
+ *   methods is an identifier other than the unique one;
  * - with the copyright setting on, the creators and the rights statement,
  *   with their refinements (role, file-as...).
  * Removed: contributors (often the person who made the file), publisher,
@@ -41,6 +47,21 @@ final class EpubPackage
 
     /** Archive entries that only hold personal data of the reader. */
     public const PERSONAL_ENTRIES = ['iTunesMetadata.plist', 'iTunesMetadata-original.plist', 'META-INF/calibre_bookmarks.txt'];
+
+    /** Entry that lists the encrypted or obfuscated files of the archive. */
+    public const ENCRYPTION_ENTRY = 'META-INF/encryption.xml';
+
+    /**
+     * Prefixes of EPUB 3 meta properties that change how the book is shown
+     * or read aloud (rendition:layout, media:duration, schema:accessMode...).
+     */
+    private const RENDERING_PROPERTY_PREFIXES = ['rendition:', 'media:', 'ibooks:', 'schema:', 'a11y:'];
+
+    /** EPUB 2 / reader meta names that change how the book is shown. */
+    private const RENDERING_META_NAMES = [
+        'cover', 'fixed-layout', 'original-resolution', 'book-type', 'orientation-lock', 'primary-writing-mode',
+        'RegionMagnification', 'zero-gutter', 'zero-margin',
+    ];
 
     /** Entry that holds a digital signature of the publication. */
     public const SIGNATURE_ENTRY = 'META-INF/signatures.xml';
@@ -72,7 +93,7 @@ final class EpubPackage
      * @return array{0: string|null, 1: array<string, string>} new content and removed fields
      * @throws CleanerException when the package document cannot be read safely
      */
-    public static function clean(string $xml, bool $keepCopyright): array
+    public static function clean(string $xml, bool $keepCopyright, bool $keepIdentifiers = false): array
     {
         $doc = self::load($xml, 'Invalid EPUB package document.');
         $package = $doc->documentElement;
@@ -113,10 +134,18 @@ final class EpubPackage
         $keptIds = [];
         $firstIdentifier = true;
         foreach ($items as $i => $item) {
-            if (!$item instanceof DOMElement || $item->hasAttribute('refines')) {
+            if (!$item instanceof DOMElement) {
                 continue;
             }
-            if (self::keep($item, $uniqueId, $keepCopyright, $firstIdentifier)) {
+            if ($item->hasAttribute('refines')) {
+                // Durations of media overlays and other rendering
+                // properties refine items of the manifest, not metadata.
+                if (self::isRenderingProperty($item->getAttribute('property'))) {
+                    $kept[$i] = true;
+                }
+                continue;
+            }
+            if (self::keep($item, $uniqueId, $keepCopyright, $firstIdentifier, $keepIdentifiers)) {
                 $kept[$i] = true;
                 if ($item->getAttribute('id') !== '') {
                     $keptIds[$item->getAttribute('id')] = true;
@@ -160,19 +189,34 @@ final class EpubPackage
         return [$out, $fields];
     }
 
-    private static function keep(DOMElement $item, string $uniqueId, bool $keepCopyright, bool $firstIdentifier): bool
+    private static function keep(DOMElement $item, string $uniqueId, bool $keepCopyright, bool $firstIdentifier, bool $keepIdentifiers): bool
     {
         if ($item->namespaceURI === self::DC_NS) {
             return match ($item->localName) {
                 'title', 'language' => true,
-                'identifier' => $uniqueId !== '' ? $item->getAttribute('id') === $uniqueId : $firstIdentifier,
+                'identifier' => $keepIdentifiers || ($uniqueId !== '' ? $item->getAttribute('id') === $uniqueId : $firstIdentifier),
                 'creator', 'rights' => $keepCopyright,
                 default => false,
             };
         }
         if ($item->localName === 'meta' && in_array($item->namespaceURI, [self::OPF_NS, null, ''], true)) {
-            return $item->getAttribute('property') === 'dcterms:modified'
-                || ($item->getAttribute('name') === 'cover' && !$item->hasAttribute('property'));
+            $property = $item->getAttribute('property');
+            if ($property !== '') {
+                return $property === 'dcterms:modified' || self::isRenderingProperty($property);
+            }
+
+            return in_array($item->getAttribute('name'), self::RENDERING_META_NAMES, true);
+        }
+
+        return false;
+    }
+
+    private static function isRenderingProperty(string $property): bool
+    {
+        foreach (self::RENDERING_PROPERTY_PREFIXES as $prefix) {
+            if (str_starts_with($property, $prefix)) {
+                return true;
+            }
         }
 
         return false;
