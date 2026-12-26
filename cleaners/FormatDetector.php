@@ -52,6 +52,8 @@ final class FormatDetector
     public const TYPE_PSD = 'psd';
     public const TYPE_JP2 = 'jp2';
     public const TYPE_JXL = 'jxl';
+    /** Compound File Binary (OLE2): legacy Word, Excel and PowerPoint files. */
+    public const TYPE_CFB = 'cfb';
 
     private const TYPE_GROUPS = [
         self::TYPE_MP4 => self::FORMAT_VIDEO,
@@ -69,6 +71,7 @@ final class FormatDetector
         self::TYPE_PSD => self::FORMAT_PSD,
         self::TYPE_JP2 => self::FORMAT_JPEG,
         self::TYPE_JXL => self::FORMAT_JPEG,
+        self::TYPE_CFB => self::FORMAT_OFFICE,
     ];
 
     private const TAG_DNG_VERSION = 0xC612;
@@ -249,6 +252,9 @@ final class FormatDetector
         }
         if (str_starts_with($head, "PK\x03\x04")) {
             return self::FORMAT_OFFICE;
+        }
+        if (str_starts_with($head, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")) {
+            return self::TYPE_CFB;
         }
         if (str_starts_with($head, 'fLaC')) {
             return self::TYPE_FLAC;

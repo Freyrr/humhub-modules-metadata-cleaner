@@ -104,9 +104,9 @@ class ConfigureForm extends Model
             FormatDetector::FORMAT_VIDEO => Yii::t('MetadataCleanerModule.base', 'Videos') . ' (.mp4, .mov, .m4v, .3gp, .webm, .mkv, .avi, .wmv)',
             FormatDetector::FORMAT_AUDIO => Yii::t('MetadataCleanerModule.base', 'Audio') . ' (.m4a, .mp3, .aac, .flac, .ogg, .opus, .wav, .aiff)',
             FormatDetector::FORMAT_TIFF => 'TIFF (.tif, .tiff)',
-            FormatDetector::FORMAT_RAW => 'RAW (.dng, .cr2, .nef, .arw, .orf, .rw2)',
+            FormatDetector::FORMAT_RAW => 'RAW DNG (.dng)',
             FormatDetector::FORMAT_PDF => 'PDF (.pdf)',
-            FormatDetector::FORMAT_OFFICE => 'Office / OpenDocument (.docx, .xlsx, .pptx, .odt, .ods, .odp)',
+            FormatDetector::FORMAT_OFFICE => 'Office / OpenDocument / EPUB (.docx, .xlsx, .pptx, .doc, .xls, .ppt, .odt, .ods, .odp, .epub)',
             FormatDetector::FORMAT_SVG => 'SVG (.svg)',
         ];
     }

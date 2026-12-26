@@ -1,12 +1,12 @@
 {
     "id": "metadata-cleaner",
-    "version": "1.0.11",
+    "version": "1.0.12",
     "name": "Metadata Cleaner",
-    "description": "Automatically removes privacy-sensitive metadata (EXIF, XMP, IPTC, GPS position, device and editing data) from files uploaded by users, directly on upload. Supports images, videos, audio files, camera RAW, PDF and Office documents, without re-encoding the files. By default, the copyright information of photos and videos (author, copyright notice, credit, usage terms) is kept; one setting removes it too. Helps HumHub operators apply data minimisation and privacy-by-design principles.",
+    "description": "Automatically removes privacy-sensitive metadata (EXIF, XMP, IPTC, GPS position, device and editing data) from files uploaded by users, directly on upload. Supports images, videos, audio files, DNG raw photos, PDF, Office (also DOC, XLS, PPT), OpenDocument and EPUB files, without re-encoding the files. By default, the copyright information of photos and videos (author, copyright notice, credit, usage terms) is kept; one setting removes it too. Helps HumHub operators apply data minimisation and privacy-by-design principles.",
     "humhub": {
         "minVersion": "1.19"
     },
-    "keywords": ["metadata", "exif", "xmp", "iptc", "gps", "privacy", "gdpr", "upload", "files", "pdf", "office", "svg", "audio", "video"],
+    "keywords": ["metadata", "exif", "xmp", "iptc", "gps", "privacy", "gdpr", "upload", "files", "pdf", "office", "epub", "svg", "audio", "video"],
     "screenshots": ["resources/screenshots/settings.png", "resources/screenshots/existing-files.png", "resources/screenshots/activity.png", "resources/screenshots/log-entry.png"],
     "homepage": "https://github.com/Freyrr/humhub-modules-metadata-cleaner",
     "authors": [

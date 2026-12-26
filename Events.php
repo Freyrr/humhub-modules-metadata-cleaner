@@ -226,7 +226,7 @@ class Events
             $logId = (new LogService($module))->recordFailure(
                 $file,
                 (string)$file->file_name,
-                null,
+                self::detectStoredFormat($file),
                 $e,
                 MetadataLog::STATUS_PASSED,
                 LogService::SOURCE_STORED,
@@ -486,14 +486,59 @@ class Events
             @unlink($tmp);
             throw new InternalErrorException('Cannot open temporary file.');
         }
-        if ($head !== false && $head !== '') {
-            fwrite($out, $head);
+        $complete = true;
+        $copied = 0;
+        if (is_string($head) && $head !== '') {
+            $written = @fwrite($out, $head);
+            $complete = $written === strlen($head);
+            $copied = (int)$written;
         }
-        stream_copy_to_stream($in, $out);
-        fclose($out);
+        if ($complete) {
+            $count = @stream_copy_to_stream($in, $out);
+            $copied += (int)$count;
+            $complete = $count !== false && feof($in);
+        }
+        $complete = @fflush($out) && $complete;
+        $complete = @fclose($out) && $complete;
         fclose($in);
+        $expected = self::storedSize($file, $variant);
+        clearstatcache(true, $tmp);
+        if (!$complete || ($expected !== null && ($copied !== $expected || (int)@filesize($tmp) !== $expected))) {
+            // A copy cut short (temporary disk full, storage interrupted)
+            // could look like a valid file and be "cleaned": writing it back
+            // would store a truncated file. The stored content is left as it is.
+            @unlink($tmp);
+            throw new InternalErrorException(sprintf(
+                'Incomplete copy of the stored file (%d of %s bytes); the file was left unchanged.',
+                $copied,
+                $expected !== null ? (string)$expected : 'unknown',
+            ));
+        }
 
         return $tmp;
+    }
+
+    /**
+     * Size of the stored content according to the storage, or null when the
+     * storage manager cannot tell it (fileSize() is not part of
+     * StorageManagerInterface).
+     *
+     * @param string|null $variant null for the current content
+     */
+    private static function storedSize(File $file, ?string $variant): ?int
+    {
+        try {
+            $store = $file->getStore();
+            if (!method_exists($store, 'fileSize')) {
+                return null;
+            }
+            clearstatcache();
+            $size = $store->fileSize($variant);
+
+            return is_numeric($size) ? (int)$size : null;
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     public static function onCronDailyRun(Event $event): void
@@ -521,6 +566,38 @@ class Events
             MetadataStats::purgeOlderThan($module->getStatsRetentionMonths());
         } catch (Throwable $e) {
             Yii::error($e, 'metadata-cleaner');
+        }
+    }
+
+    /**
+     * Format group of stored content, from its first bytes, for the log and
+     * the statistics of a file that could not be cleaned. Null when unknown.
+     *
+     * @param string|null $variant null for the current content
+     */
+    public static function detectStoredFormat(File $file, ?string $variant = null): ?string
+    {
+        try {
+            $in = $file->getStore()->getContentStream($variant);
+            if (!is_resource($in)) {
+                return null;
+            }
+            try {
+                $head = @stream_get_contents($in, 4096);
+            } finally {
+                fclose($in);
+            }
+            if (!is_string($head) || $head === '') {
+                return null;
+            }
+            $format = FormatDetector::detectFromBytes($head);
+            if ($format === null && FormatDetector::looksLikeXml($head)) {
+                $format = FormatDetector::group(FormatDetector::svgType($head));
+            }
+
+            return $format;
+        } catch (Throwable) {
+            return null;
         }
     }
 

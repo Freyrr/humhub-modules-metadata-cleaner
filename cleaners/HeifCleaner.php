@@ -18,8 +18,9 @@ namespace humhub\modules\metadataCleaner\cleaners;
  * Nothing changes size, so the image items stay exactly where they were.
  * Rotation and mirroring live in item properties (irot/imir) and are kept.
  * The short video of motion photos, stored in a top-level "mpvd" box, is
- * removed the same way: the box becomes a zero-filled "free" box. So does
- * the Samsung trailer, stored in a top-level "sefd" box.
+ * removed the same way: the box becomes a zero-filled "free" box. So do
+ * the Samsung trailer, stored in a top-level "sefd" box, and the top-level
+ * XMP and C2PA "uuid" boxes and JUMBF "jumb" boxes.
  */
 final class HeifCleaner implements CleanerInterface
 {
@@ -141,14 +142,23 @@ final class HeifCleaner implements CleanerInterface
         }
 
         foreach ($top as $box) {
+            // Each removed box becomes a zero-filled "free" box of the same
+            // size: keeping its type would make it look like metadata again
+            // on the next run, which would then "clean" the file once more.
             if ($box['type'] === 'uuid' && in_array($box['uuid'], [IsoBmff::XMP_UUID, IsoBmff::C2PA_UUID], true)) {
-                $patches[$box['start'] + $box['header']] = $box['size'] - $box['header'];
+                $patches[$box['start'] + 4] = 'free';
+                // The user type (UUID) goes too.
+                $plain = $box['header'] - 16;
+                $patches[$box['start'] + $plain] = $box['size'] - $plain;
                 $name = $box['uuid'] === IsoBmff::XMP_UUID ? 'uuid:XMP' : 'uuid:C2PA';
                 $removed[] = new MetadataBlock(MetadataBlock::TYPE_XMP, $name, $box['size']);
             }
             // JUMBF manifest stores (C2PA and similar) may also sit in a top-level "jumb" box.
             if ($box['type'] === 'jumb') {
-                $patches[$box['start'] + $box['header']] = $box['size'] - $box['header'];
+                $patches[$box['start'] + 4] = 'free';
+                if ($box['size'] > $box['header']) {
+                    $patches[$box['start'] + $box['header']] = $box['size'] - $box['header'];
+                }
                 $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'jumb:JUMBF', $box['size']);
             }
             // Motion photos: the video (with its own metadata) is appended in an "mpvd" box.

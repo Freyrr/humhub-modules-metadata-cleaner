@@ -58,6 +58,7 @@ class IntegrityTest extends CleanerTestCase
             'meta.wav' => self::CHECK_AV, 'meta.aiff' => self::CHECK_AV,
             'meta.pdf' => self::CHECK_PDF, 'meta-objstm.pdf' => self::CHECK_PDF,
             'meta.docx' => self::CHECK_OFFICE, 'meta.xlsx' => self::CHECK_OFFICE, 'meta.odt' => self::CHECK_OFFICE,
+            'meta.doc' => self::CHECK_OFFICE, 'meta.xls' => self::CHECK_OFFICE, 'meta.ppt' => self::CHECK_OFFICE,
             'meta.svg' => self::CHECK_SVG,
         ] as $name => $check) {
             $cases['fixture ' . $name] = [$name, $check, null];
@@ -233,12 +234,14 @@ class IntegrityTest extends CleanerTestCase
     /** ZIP integrity and the document text as converted by LibreOffice. */
     private function officeContent(string $path): string
     {
-        [$code, $out] = $this->sh('unzip -tq ' . escapeshellarg($path));
-        $this->assertSame(0, $code, "unzip -t fails on $path:\n$out");
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        if (!in_array($ext, ['doc', 'xls', 'ppt'], true)) {
+            [$code, $out] = $this->sh('unzip -tq ' . escapeshellarg($path));
+            $this->assertSame(0, $code, "unzip -t fails on $path:\n$out");
+        }
         $this->requireTool('soffice --version', 'LibreOffice');
 
-        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-        $target = in_array($ext, ['xlsx', 'ods'], true) ? 'csv' : (in_array($ext, ['pptx', 'odp'], true) ? 'pdf' : 'txt');
+        $target = in_array($ext, ['xlsx', 'ods', 'xls'], true) ? 'csv' : (in_array($ext, ['pptx', 'odp', 'ppt'], true) ? 'pdf' : 'txt');
         $dir = sys_get_temp_dir() . '/mdc-office-' . bin2hex(random_bytes(4));
         mkdir($dir);
         try {

@@ -8,6 +8,7 @@ namespace humhub\modules\metadataCleaner\services;
 
 use humhub\modules\metadataCleaner\cleaners\AiffCleaner;
 use humhub\modules\metadataCleaner\cleaners\AsfCleaner;
+use humhub\modules\metadataCleaner\cleaners\CfbCleaner;
 use humhub\modules\metadataCleaner\cleaners\CleanerException;
 use humhub\modules\metadataCleaner\cleaners\CleanerInterface;
 use humhub\modules\metadataCleaner\cleaners\CleanOptions;
@@ -95,6 +96,12 @@ class MetadataCleanerService
         if ($format === null || !in_array($format, $this->formats, true)) {
             return CleanResult::notHandled();
         }
+        if ($type === FormatDetector::TYPE_RAW) {
+            // Camera RAW files other than DNG (CR2, NEF, ARW...) need their
+            // maker notes and camera tags to be developed: cleaning them
+            // would make the raw image unreadable. They are stored unchanged.
+            return CleanResult::notHandled();
+        }
         if (in_array($type, self::MEMORY_BOUND_TYPES, true)) {
             $size = @filesize($path);
             $limit = min($this->options->maxMemoryFileBytes, self::memoryBudget());
@@ -109,6 +116,11 @@ class MetadataCleanerService
         $cleaner = $this->getCleaner($type);
 
         $backup = self::backup($path);
+        if ($backup === null) {
+            // Without a copy of the original, a cleaned file that fails the
+            // final check could not be put back: leave the file as it is.
+            throw new InternalErrorException('Cannot keep a copy of the original file; the file was left unchanged.');
+        }
         try {
             try {
                 $result = $cleaner->clean($path, $this->options);
@@ -132,7 +144,7 @@ class MetadataCleanerService
 
             return $result;
         } finally {
-            if ($backup !== null && is_file($backup)) {
+            if (is_file($backup)) {
                 @unlink($backup);
             }
         }
@@ -239,7 +251,7 @@ class MetadataCleanerService
             FormatDetector::TYPE_FLAC => new FlacCleaner(),
             FormatDetector::TYPE_OGG => new OggCleaner(),
             FormatDetector::FORMAT_TIFF => new TiffCleaner(),
-            FormatDetector::TYPE_DNG, FormatDetector::TYPE_RAW => new TiffCleaner(dng: true),
+            FormatDetector::TYPE_DNG => new TiffCleaner(dng: true),
             FormatDetector::TYPE_WAV, FormatDetector::TYPE_AVI => new RiffCleaner(),
             FormatDetector::TYPE_ASF => new AsfCleaner(),
             FormatDetector::TYPE_AIFF => new AiffCleaner(),
@@ -250,6 +262,7 @@ class MetadataCleanerService
             FormatDetector::TYPE_JXL => new JxlCleaner(),
             FormatDetector::FORMAT_PDF => new PdfCleaner(),
             FormatDetector::FORMAT_OFFICE => new OfficeCleaner(),
+            FormatDetector::TYPE_CFB => new CfbCleaner(),
             FormatDetector::FORMAT_SVG => new SvgCleaner(),
             default => throw new InternalErrorException(sprintf('No cleaner for format "%s".', $type)),
         };

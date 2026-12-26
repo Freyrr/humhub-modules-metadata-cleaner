@@ -141,7 +141,17 @@ final class FileIo
             return;
         }
         // stream_copy_to_stream() does not seek for an offset of 0.
-        if ($offset < 0 || fseek($in, $offset) !== 0 || stream_copy_to_stream($in, $out, $length) !== $length) {
+        if ($offset < 0 || fseek($in, $offset) !== 0) {
+            throw new CleanerException('Cannot copy file data.');
+        }
+        if (@stream_copy_to_stream($in, $out, $length) !== $length) {
+            // A range beyond the end of the file is a problem of the file;
+            // when the data is there, the copy could not be written (for
+            // example a full disk), which is an error of the server.
+            $stat = @fstat($in);
+            if ($stat !== false && $stat['size'] >= $offset + $length) {
+                throw new InternalErrorException('Cannot write temporary file.');
+            }
             throw new CleanerException('Cannot copy file data.');
         }
     }
