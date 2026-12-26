@@ -2,7 +2,8 @@
 
 HumHub module that removes privacy-sensitive metadata (EXIF, XMP, IPTC, GPS,
 device and editing data) from files uploaded by users — images, videos, audio,
-camera RAW, PDF and Office/OpenDocument files — **without re-encoding them**.
+DNG raw photos, PDF, Office/OpenDocument and EPUB files — **without re-encoding
+them**.
 By default, the copyright information of photos and videos (author, copyright
 notice, credit, usage terms) is kept; one setting removes it too.
 
@@ -14,10 +15,10 @@ notice, credit, usage terms) is kept; one setting removes it too.
 
 | Family | Formats |
 |---|---|
-| Images | JPEG, PNG/APNG, WebP, GIF, HEIC/HEIF/AVIF, TIFF, camera RAW (DNG, CR2, NEF, ARW, ORF, RW2), SVG (metadata and scripts), JPEG 2000, JPEG XL |
+| Images | JPEG, PNG/APNG, WebP, GIF, HEIC/HEIF/AVIF, TIFF, DNG raw photos, SVG (metadata and scripts), JPEG 2000, JPEG XL |
 | Video | MP4/MOV/3GP, WebM/MKV, AVI, WMV |
 | Audio | M4A, MP3, AAC, FLAC, Ogg/Opus, WAV, AIFF |
-| Documents | PDF, Office (DOCX/XLSX/PPTX), OpenDocument (ODT/ODS/ODP) |
+| Documents | PDF, Office (DOCX/XLSX/PPTX and the older DOC/XLS/PPT), OpenDocument (ODT/ODS/ODP), EPUB e-books |
 
 Every format can be enabled or disabled individually. New uploads that cannot
 be cleaned are either passed through unchanged or rejected, depending on the

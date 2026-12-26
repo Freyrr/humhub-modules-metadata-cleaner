@@ -338,7 +338,7 @@ class BulkCleanService
                     $logId = (new LogService($this->module))->recordFailure(
                         $file,
                         (string)$file->file_name,
-                        null,
+                        Events::detectStoredFormat($file),
                         $e,
                         MetadataLog::STATUS_PASSED,
                         LogService::SOURCE_ADMIN,
@@ -405,7 +405,7 @@ class BulkCleanService
             $logId = (new LogService($this->module))->recordFailure(
                 $file,
                 (string)$file->file_name,
-                null,
+                Events::detectStoredFormat($file),
                 $error,
                 MetadataLog::STATUS_PASSED,
                 LogService::SOURCE_ADMIN,
@@ -499,7 +499,7 @@ class BulkCleanService
             function (FileHistory $version, Throwable $e) use ($file, $dryRun, $log): void {
                 $logId = null;
                 if (!$dryRun) {
-                    $logId = $log->recordFailure($file, (string)$file->file_name, null, $e, MetadataLog::STATUS_PASSED, LogService::SOURCE_ADMIN, $version->size !== null ? (int)$version->size : null);
+                    $logId = $log->recordFailure($file, (string)$file->file_name, Events::detectStoredFormat($file, $version->getFileVariantId()), $e, MetadataLog::STATUS_PASSED, LogService::SOURCE_ADMIN, $version->size !== null ? (int)$version->size : null);
                 }
                 Events::logFailure($e, $dryRun ? 'existing files job, older version, dry run' : 'existing files job, older version kept unchanged', $logId, (int)$file->id);
             },

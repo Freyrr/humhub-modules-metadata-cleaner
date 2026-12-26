@@ -27,7 +27,11 @@ use DOMNode;
  * stays first and uncompressed. Comments, tracked changes and the metadata
  * of embedded pictures are content of the document and are not changed.
  *
- * ZIP archives that are not Office or OpenDocument files are not handled.
+ * EPUB e-books are cleaned the same way: their package document loses the
+ * metadata EpubPackage lists, and the files of reading and shopping
+ * applications with personal data of the reader are removed.
+ *
+ * ZIP archives that are not Office, OpenDocument or EPUB files are not handled.
  */
 final class OfficeCleaner implements CleanerInterface
 {
@@ -53,6 +57,12 @@ final class OfficeCleaner implements CleanerInterface
     /** @var resource */
     private $fh;
 
+    /** Whether the archive is an EPUB e-book. */
+    private bool $epub = false;
+
+    /** @var array<string, array<string, string>> removed fields of the EPUB package document, by entry name */
+    private array $epubFields = [];
+
     public function clean(string $path, CleanOptions $options): CleanResult
     {
         if ((int)@filesize($path) > self::MAX_FILE_BYTES) {
@@ -71,14 +81,26 @@ final class OfficeCleaner implements CleanerInterface
                 $byName[$entry['name']] = $i;
             }
 
-            $replacements = $this->replacements($entries, $byName);
+            $this->epub = false;
+            $this->epubFields = [];
+            $replacements = $this->replacements($entries, $byName, $options);
             if ($replacements === null) {
                 return CleanResult::notHandled();
             }
+            $format = FormatDetector::FORMAT_OFFICE;
 
             $removed = [];
             foreach ($replacements as $name => $content) {
                 $entry = $entries[$byName[$name]];
+                if ($content === false) {
+                    // An entry removed from the archive.
+                    $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'EPUB:' . $name, $entry['usize'], null, $options->collectPayloads ? ['EPUB:' . $name => ''] : []);
+                    continue;
+                }
+                if (isset($this->epubFields[$name])) {
+                    $removed[] = new MetadataBlock(MetadataBlock::TYPE_OTHER, 'EPUB:' . $name, $entry['usize'], null, $options->collectPayloads ? $this->epubFields[$name] : []);
+                    continue;
+                }
                 $old = $this->content($entry);
                 if ($old === $content) {
                     unset($replacements[$name]);
@@ -103,9 +125,9 @@ final class OfficeCleaner implements CleanerInterface
                 );
             }
             if ($replacements === [] && $comment === '') {
-                return new CleanResult(FormatDetector::FORMAT_OFFICE, false, $removed);
+                return new CleanResult($format, false, $removed);
             }
-            if (self::isSigned($byName)) {
+            if (self::isSigned($byName) || ($this->epub && isset($byName[EpubPackage::SIGNATURE_ENTRY]))) {
                 throw new SignedDocumentException();
             }
             $tmp = FileIo::writeTemp($path, fn ($out) => $this->rebuild($out, $entries, $replacements));
@@ -114,7 +136,7 @@ final class OfficeCleaner implements CleanerInterface
         }
         FileIo::commit($tmp, $path);
 
-        return new CleanResult(FormatDetector::FORMAT_OFFICE, true, $removed);
+        return new CleanResult($format, true, $removed);
     }
 
     /**
@@ -143,12 +165,17 @@ final class OfficeCleaner implements CleanerInterface
      * New content of each properties entry, or null when the archive is not
      * an Office or OpenDocument file.
      *
-     * @return array<string, string>|null
+     * An entry mapped to false is removed from the archive.
+     *
+     * @return array<string, string|false>|null
      */
-    private function replacements(array $entries, array $byName): ?array
+    private function replacements(array $entries, array $byName, CleanOptions $options): ?array
     {
         if (isset($byName['mimetype'])) {
             $mime = trim((string)$this->content($entries[$byName['mimetype']]));
+            if ($mime === EpubPackage::MIME_TYPE) {
+                return $this->epubReplacements($entries, $byName, $options);
+            }
             if (!str_starts_with($mime, 'application/vnd.oasis.opendocument.')) {
                 return null;
             }
@@ -191,6 +218,45 @@ final class OfficeCleaner implements CleanerInterface
         }
 
         return $targets;
+    }
+
+    /**
+     * EPUB e-book: the package document without the removed metadata, and
+     * the entries that only hold personal data of the reader.
+     *
+     * @return array<string, string|false>
+     */
+    private function epubReplacements(array $entries, array $byName, CleanOptions $options): array
+    {
+        $this->epub = true;
+        $replacements = [];
+        if (!isset($byName['META-INF/container.xml'])) {
+            throw new CleanerException('EPUB file without container file.');
+        }
+        $container = $this->content($entries[$byName['META-INF/container.xml']]);
+        if ($container === null) {
+            throw new CleanerException('Cannot read the EPUB container file.');
+        }
+        $package = EpubPackage::packagePath($container);
+        if (!isset($byName[$package])) {
+            throw new CleanerException('EPUB package document not found.');
+        }
+        $xml = $this->content($entries[$byName[$package]]);
+        if ($xml === null) {
+            throw new CleanerException('Cannot read the EPUB package document.');
+        }
+        [$cleaned, $fields] = EpubPackage::clean($xml, $options->keepCopyright);
+        if ($cleaned !== null) {
+            $replacements[$package] = $cleaned;
+            $this->epubFields[$package] = $fields;
+        }
+        foreach (EpubPackage::PERSONAL_ENTRIES as $name) {
+            if (isset($byName[$name])) {
+                $replacements[$name] = false;
+            }
+        }
+
+        return $replacements;
     }
 
     /**
@@ -293,14 +359,19 @@ final class OfficeCleaner implements CleanerInterface
      * chunks, so the archive is never held in memory as a whole.
      *
      * @param resource $out
-     * @param array<string, string> $replacements
+     * @param array<string, string|false> $replacements entries to replace, or to remove (false)
      */
     private function rebuild($out, array $entries, array $replacements): void
     {
         $written = 0;
         $central = '';
+        $count = 0;
         foreach ($entries as $entry) {
             $offset = $written;
+            if (($replacements[$entry['name']] ?? null) === false) {
+                continue;
+            }
+            $count++;
             if (isset($replacements[$entry['name']])) {
                 if ($entry['flags'] & 0x01) {
                     throw new CleanerException('Encrypted properties entry.');
@@ -325,7 +396,7 @@ final class OfficeCleaner implements CleanerInterface
         if ($written > 0xFFFFFFFF) {
             throw new CleanerException('Office file too large for a ZIP archive without ZIP64.');
         }
-        FileIo::write($out, $central . "PK\x05\x06" . pack('vvvvVVv', 0, 0, count($entries), count($entries), strlen($central), $written, 0));
+        FileIo::write($out, $central . "PK\x05\x06" . pack('vvvvVVv', 0, 0, $count, $count, strlen($central), $written, 0));
     }
 
     /**

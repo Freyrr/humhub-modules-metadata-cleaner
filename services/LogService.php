@@ -154,9 +154,13 @@ class LogService
             if ($log === null) {
                 return false;
             }
+            // The hash is cleared once the row is linked: when the file is
+            // deleted later, file_id becomes null again (foreign key SET NULL)
+            // and the row must not be taken for a pending upload.
             $log->updateAttributes([
                 'file_id' => $file->id,
                 'file_guid' => $file->guid,
+                'content_hash' => null,
                 'mime_type' => $log->mime_type ?? ($file->mime_type !== null ? mb_substr((string)$file->mime_type, 0, 150) : null),
             ]);
 

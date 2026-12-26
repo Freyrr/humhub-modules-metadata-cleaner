@@ -22,7 +22,6 @@ class LegacyFormatsTest extends CleanerTestCase
             'aiff' => ['meta.aiff', 'audio'],
             'jp2' => ['meta.jp2', 'jpeg'],
             'jxl' => ['meta.jxl', 'jpeg'],
-            'nef (raw)' => ['meta.nef', 'raw'],
         ];
     }
 
@@ -123,6 +122,22 @@ class LegacyFormatsTest extends CleanerTestCase
         $this->assertSame(FormatDetector::FORMAT_JPEG, FormatDetector::detect($this->fixture('meta.jp2')));
         $this->assertSame(FormatDetector::FORMAT_JPEG, FormatDetector::detect($this->fixture('meta.jxl')));
         $this->assertSame(FormatDetector::FORMAT_RAW, FormatDetector::detect($this->fixture('meta.nef')));
+    }
+
+    /**
+     * Camera RAW files other than DNG need their maker notes and camera tags
+     * to be developed: they are stored unchanged.
+     */
+    public function testCameraRawIsStoredUnchanged(): void
+    {
+        $path = $this->copyFixture('meta.nef');
+        $before = file_get_contents($path);
+
+        $result = (new MetadataCleanerService())->cleanPath($path);
+
+        $this->assertNull($result->format);
+        $this->assertFalse($result->changed);
+        $this->assertSame($before, file_get_contents($path));
     }
 
     public function testWavKeepsSoundData(): void
