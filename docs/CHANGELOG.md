@@ -1,8 +1,14 @@
 Changelog
 =========
 
-Unreleased
-----------
+1.0.12 (December 26, 2026)
+--------------------------
+- Fix: Camera RAW files other than DNG (CR2, NEF, ARW, PEF...) are stored unchanged. Cleaning removed the maker notes and camera tags that raw developers need, so the raw image could no longer be opened (the embedded preview stayed). DNG files are cleaned as before and still develop to the same pixels.
+- Fix: When the content of a stored file or of an older version could not be copied completely for cleaning (temporary disk full, storage interrupted), the incomplete copy could be cleaned and written back. The file is now left unchanged and the error is logged.
+- Fix: HEIC/HEIF/AVIF files with a top-level XMP, C2PA or JUMBF box were "cleaned" again by every later run (*Existing files* job, new versions), which rewrote the file and counted it again in the log and the statistics. The box now becomes a `free` box.
+- Fix: Robustness: a file is never cleaned when no copy of the original can be kept, a full disk while writing the cleaned copy counts as an error of the server (the upload is stored unchanged, never rejected), and damaged PDF streams are no longer read as plain data.
+- Enh: Legacy Office files (DOC, XLS, PPT and their templates): the document properties (author, last saved by, company, title, dates, editing time, custom properties...), the Word save dates and list of the last saves with their file paths, the Excel write-access user name and the PowerPoint current user name are removed, in place, without changing the rest of the file. Part of the *Office* file type.
+- Enh: EPUB e-books: the personal metadata of the package document (contributors, dates, editing software, calibre data...) and the Apple Books purchase data and calibre bookmarks are removed; the title, language and identifier stay, and the author and rights with *Keep the copyright information* on. Part of the *Office* file type.
 - Chg (MG-QUAL-06): The two steps of the update test (`upgrade` suite) are skipped in a normal test run and only run when `tests/humhub-tests/upgrade.sh` starts them, so `codecept run` stays green. Before, `AfterUpgradeTest` failed with "No snapshot" and `SeedBeforeUpgradeTest` emptied the module tables of the test database.
 - Enh: Regression tests for new HumHub versions: the schema of the module tables and the HumHub columns the module uses (`SchemaTest`), every database query of the module (`DatabaseQueriesTest`), and the update from earlier releases (`tests/bin/run-regression-tests.sh`, in the GitHub repository).
 

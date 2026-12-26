@@ -337,6 +337,12 @@ final class PdfCleaner implements CleanerInterface
             if ($end === false) {
                 throw new CleanerException('Stream without end.');
             }
+            // The keyword found must end this object, not a later one: a
+            // damaged "endstream" would otherwise take in the next objects.
+            $endObject = strpos($this->data, 'endobj', $p);
+            if ($endObject !== false && $endObject < $end) {
+                throw new CleanerException('Stream without end.');
+            }
             $length = $end - $p;
             if (substr($this->data, $end - 2, 2) === "\r\n") {
                 $length -= 2;
@@ -372,6 +378,11 @@ final class PdfCleaner implements CleanerInterface
     private function decode(string $dict, string $raw): string
     {
         if (!preg_match('#/Filter\s*(\[\s*)?/([A-Za-z0-9]+)\s*(\])?#', $dict, $m)) {
+            if (preg_match('#/Filter\b#', $dict)) {
+                // A filter this cleaner cannot read: the data is not plain.
+                throw new CleanerException('Unsupported PDF stream filter.');
+            }
+
             return $raw;
         }
         if ($m[2] !== 'FlateDecode' || preg_match('#/Filter\s*\[\s*/[A-Za-z0-9]+\s*/#', $dict) || preg_match('#/DecodeParms#', $dict)) {
