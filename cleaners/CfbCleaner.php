@@ -68,6 +68,16 @@ final class CfbCleaner implements CleanerInterface
     private const MAX_SECTORS = 4194304;
     private const MAX_DIRECTORY_ENTRIES = 65536;
     private const MAX_PROPERTY_STREAM_BYTES = 16777216;
+    private const MAX_MINI_STREAM_BYTES = 67108864;
+
+    /**
+     * Most separate pieces a stream may be read in. The pieces of a stream
+     * are kept in memory; real files store their streams in few pieces.
+     */
+    private const MAX_RANGES = 131072;
+
+    /** Bytes of the WordDocument stream read: the FIB up to its FibRgFcLcb97 pairs. */
+    private const WORD_FIB_BYTES = 1024;
 
     /** Names of the properties of SummaryInformation, by id. */
     private const SUMMARY_NAMES = [
@@ -90,10 +100,10 @@ final class CfbCleaner implements CleanerInterface
     private $fh;
     private int $fileSize = 0;
     private int $sectorSize = 512;
-    /** @var int[] */
-    private array $fat = [];
-    /** @var int[] */
-    private array $miniFat = [];
+    /** The FAT, as packed 32-bit entries: memory stays a fraction of the file size. */
+    private string $fat = '';
+    /** The mini FAT, as packed 32-bit entries. */
+    private string $miniFat = '';
     /** @var list<array{0: int, 1: int}> file ranges of the mini stream */
     private array $miniStream = [];
 
@@ -109,7 +119,18 @@ final class CfbCleaner implements CleanerInterface
         $this->fh = $fh;
         try {
             $this->fileSize = (int)fstat($fh)['size'];
-            [$entries, $directoryRanges] = $this->readStructure();
+            try {
+                [$entries, $directoryRanges] = $this->readStructure();
+            } catch (CleanerException $e) {
+                // A damaged compound file is a damaged Office document only
+                // when it names a Word, Excel or PowerPoint stream; other
+                // compound files (installers, Outlook messages...) are
+                // stored as they are, as before this cleaner existed.
+                if (!$this->namesDocumentStream()) {
+                    return CleanResult::notHandled();
+                }
+                throw $e;
+            }
             $root = $this->rootChildren($entries);
             if (array_intersect(self::ENCRYPTED_ENTRIES, array_keys($root)) !== []
                 || array_intersect(self::DOCUMENT_STREAMS, array_keys($root)) === []) {
@@ -204,7 +225,7 @@ final class CfbCleaner implements CleanerInterface
      */
     private function wordPatches(array $entry, array $entries, array $root): array
     {
-        $ranges = $this->streamRanges($entry);
+        $ranges = $this->streamRanges($entry, self::WORD_FIB_BYTES);
         $fib = $this->readStreamAt($ranges, 0, 410);
         $base = unpack('vident/vnFib', $fib);
         $flags = unpack('v', $fib, 10)[1];
@@ -218,7 +239,19 @@ final class CfbCleaner implements CleanerInterface
             return [[], null];
         }
         [, $fcDop, $lcbDop] = unpack('V2', $fib, 402);
-        $tableRanges = $this->streamRanges($entries[$root[$table]]);
+        $cbRgFcLcb = unpack('v', $fib, 152)[1];
+        // Only the part of the table stream that holds the DOP and the
+        // string tables is walked.
+        $needed = $fcDop + 0x26;
+        foreach ([32, 71] as $pair) {
+            if ($pair < $cbRgFcLcb && 154 + $pair * 8 + 8 <= self::WORD_FIB_BYTES) {
+                [, $fc, $lcb] = unpack('V2', $this->readStreamAt($ranges, 154 + $pair * 8, 8));
+                if ($lcb <= self::MAX_PROPERTY_STREAM_BYTES) {
+                    $needed = max($needed, $fc + $lcb);
+                }
+            }
+        }
+        $tableRanges = $this->streamRanges($entries[$root[$table]], $needed);
         // dttmCreated, dttmRevised, dttmLastPrint (0x14-0x1F), tmEdited (0x22-0x25).
         $patches = [];
         $fields = [];
@@ -238,7 +271,6 @@ final class CfbCleaner implements CleanerInterface
 
         // dwLowDateTime/dwHighDateTime of the FIB (FibRgFcLcb97 pair 87):
         // when the document was last saved.
-        $cbRgFcLcb = unpack('v', $fib, 152)[1];
         if ($cbRgFcLcb > 87) {
             $savedAt = $this->readStreamAt($ranges, 154 + 87 * 8, 8);
             if ($savedAt !== str_repeat("\x00", 8)) {
@@ -260,7 +292,7 @@ final class CfbCleaner implements CleanerInterface
                 continue;
             }
             [, $fc, $lcb] = unpack('V2', $this->readStreamAt($ranges, 154 + $pair * 8, 8));
-            if ($lcb < 6 || $lcb > self::MAX_PROPERTY_STREAM_BYTES) {
+            if ($lcb < 6 || $lcb > self::MAX_PROPERTY_STREAM_BYTES || $fc + $lcb > $entries[$root[$table]]['size']) {
                 continue;
             }
             $sttbRanges = self::subRanges($tableRanges, $fc, $lcb);
@@ -330,13 +362,13 @@ final class CfbCleaner implements CleanerInterface
      */
     private function excelPatches(array $entry): array
     {
-        $ranges = $this->streamRanges($entry);
+        $ranges = $this->streamRanges($entry, 65536);
         $head = $this->readStreamAt($ranges, 0, (int)min($entry['size'], 65536));
         $p = 0;
         $first = true;
         while ($p + 4 <= strlen($head)) {
             [, $type, $length] = unpack('v2', $head, $p);
-            if ($first && ($type !== 0x0809 || $length < 2 || unpack('v', $head, 4)[1] !== 0x0600)) {
+            if ($first && ($type !== 0x0809 || $length < 2 || strlen($head) < 6 || unpack('v', $head, 4)[1] !== 0x0600)) {
                 // Not BIFF8.
                 return [[], null];
             }
@@ -376,7 +408,7 @@ final class CfbCleaner implements CleanerInterface
      */
     private function powerPointPatches(array $entry): array
     {
-        $ranges = $this->streamRanges($entry);
+        $ranges = $this->streamRanges($entry, 4096);
         $data = $this->readStreamAt($ranges, 0, (int)min($entry['size'], 4096));
         if (strlen($data) < 28 || unpack('v', $data, 2)[1] !== 0x0FF6 || unpack('V', $data, 8)[1] !== 0x14) {
             return [[], null];
@@ -492,6 +524,9 @@ final class CfbCleaner implements CleanerInterface
         }
 
         // The FAT sectors: 109 in the header, the rest in the DIFAT chain.
+        // FAT entries past the sectors of the file can never be used: only
+        // the FAT sectors that describe the file are read.
+        $needed = min($f['fatSectors'], intdiv($sectors * 4 + $this->sectorSize - 1, $this->sectorSize));
         $fatSectors = [];
         foreach (array_values(unpack('V109', $header, 76)) as $sector) {
             if ($sector <= self::MAX_REGULAR) {
@@ -500,7 +535,7 @@ final class CfbCleaner implements CleanerInterface
         }
         $difat = $f['firstDifat'];
         $seen = [];
-        while ($difat <= self::MAX_REGULAR && count($fatSectors) < $f['fatSectors']) {
+        while ($difat <= self::MAX_REGULAR && count($fatSectors) < $needed) {
             if (isset($seen[$difat]) || count($seen) > $f['difatSectors']) {
                 throw new CleanerException('Loop in the compound file DIFAT.');
             }
@@ -515,18 +550,16 @@ final class CfbCleaner implements CleanerInterface
             }
             $difat = $next;
         }
-        $fatSectors = array_slice($fatSectors, 0, $f['fatSectors']);
-        if (count($fatSectors) !== $f['fatSectors']) {
+        $fatSectors = array_slice($fatSectors, 0, $needed);
+        if (count($fatSectors) !== $needed) {
             throw new CleanerException('Incomplete compound file FAT.');
         }
-        $this->fat = [];
+        $this->fat = '';
         foreach ($fatSectors as $sector) {
-            foreach (unpack('V' . ($this->sectorSize / 4), $this->readSector($sector)) as $value) {
-                $this->fat[] = $value;
-            }
+            $this->fat .= $this->readSector($sector);
         }
 
-        $directoryRanges = $this->chainRanges($f['firstDir'], null);
+        $directoryRanges = $this->chainRanges($f['firstDir'], null, self::MAX_DIRECTORY_ENTRIES * 128);
         $directory = $this->readRanges($directoryRanges);
         $count = intdiv(strlen($directory), 128);
         if ($count === 0 || $count > self::MAX_DIRECTORY_ENTRIES) {
@@ -558,12 +591,12 @@ final class CfbCleaner implements CleanerInterface
             throw new CleanerException('Compound file without root entry.');
         }
 
-        $this->miniFat = [];
+        if ($entries[0]['size'] > self::MAX_MINI_STREAM_BYTES) {
+            throw new CleanerException('Compound file mini stream too large.');
+        }
+        $this->miniFat = '';
         if ($f['miniFatSectors'] > 0 && $f['firstMiniFat'] <= self::MAX_REGULAR) {
-            $data = $this->readRanges($this->chainRanges($f['firstMiniFat'], null));
-            foreach (unpack('V*', $data) ?: [] as $value) {
-                $this->miniFat[] = $value;
-            }
+            $this->miniFat = $this->readRanges($this->chainRanges($f['firstMiniFat'], null, intdiv(self::MAX_MINI_STREAM_BYTES, 64) * 4));
         }
         $this->miniStream = $entries[0]['size'] > 0
             ? $this->chainRanges($entries[0]['start'], $entries[0]['size'])
@@ -646,13 +679,14 @@ final class CfbCleaner implements CleanerInterface
      *
      * @return list<array{0: int, 1: int}>
      */
-    private function streamRanges(array $entry): array
+    private function streamRanges(array $entry, ?int $limit = null): array
     {
         if ($entry['size'] === 0) {
             return [];
         }
         if ($entry['size'] >= 4096) {
-            return $this->chainRanges($entry['start'], $entry['size']);
+            $size = $limit === null ? $entry['size'] : min($entry['size'], max(0, $limit));
+            return $size === 0 ? [] : $this->chainRanges($entry['start'], $size);
         }
         // Small streams live in 64-byte sectors of the mini stream.
         $ranges = [];
@@ -660,7 +694,8 @@ final class CfbCleaner implements CleanerInterface
         $left = $entry['size'];
         $seen = [];
         while ($left > 0) {
-            if ($sector > self::MAX_REGULAR || !isset($this->miniFat[$sector]) || isset($seen[$sector])) {
+            $next = self::entryAt($this->miniFat, $sector);
+            if ($next === null || isset($seen[$sector])) {
                 throw new CleanerException('Invalid compound file mini stream chain.');
             }
             $seen[$sector] = true;
@@ -672,24 +707,28 @@ final class CfbCleaner implements CleanerInterface
             }
             $ranges[] = [$offset, $length];
             $left -= $length;
-            $sector = $this->miniFat[$sector];
+            $sector = $next;
         }
 
         return $ranges;
     }
 
     /**
-     * File ranges of a FAT chain, cut to $size bytes when given.
+     * File ranges of a FAT chain, cut to $size bytes when given. Adjacent
+     * sectors make one range. A chain of unknown size longer than $max
+     * bytes is refused.
      *
      * @return list<array{0: int, 1: int}>
      */
-    private function chainRanges(int $sector, ?int $size): array
+    private function chainRanges(int $sector, ?int $size, int $max = PHP_INT_MAX): array
     {
         $ranges = [];
         $seen = [];
         $total = 0;
+        $last = -1;
         while ($sector !== self::END_OF_CHAIN && ($size === null || $total < $size)) {
-            if ($sector > self::MAX_REGULAR || !isset($this->fat[$sector]) || isset($seen[$sector])) {
+            $next = self::entryAt($this->fat, $sector);
+            if ($next === null || isset($seen[$sector])) {
                 throw new CleanerException('Invalid compound file sector chain.');
             }
             $seen[$sector] = true;
@@ -698,15 +737,75 @@ final class CfbCleaner implements CleanerInterface
             if ($offset + $length > $this->fileSize) {
                 throw new CleanerException('Compound file sector outside of the file.');
             }
-            $ranges[] = [$offset, $length];
+            if ($last >= 0 && $ranges[$last][0] + $ranges[$last][1] === $offset) {
+                $ranges[$last][1] += $length;
+            } else {
+                if ($last + 1 >= self::MAX_RANGES) {
+                    throw new CleanerException('Compound file stream too fragmented.');
+                }
+                $ranges[] = [$offset, $length];
+                $last++;
+            }
             $total += $length;
-            $sector = $this->fat[$sector];
+            if ($size === null && $total > $max) {
+                throw new CleanerException('Compound file structure too large.');
+            }
+            $sector = $next;
         }
         if ($size !== null && $total < $size) {
             throw new CleanerException('Compound file stream shorter than its size.');
         }
 
         return $ranges;
+    }
+
+    /**
+     * Entry $index of a packed table of 32-bit values (FAT, mini FAT), or
+     * null when the index is not a regular sector or is past the table.
+     */
+    private static function entryAt(string $table, int $index): ?int
+    {
+        if ($index < 0 || $index > self::MAX_REGULAR || ($index + 1) * 4 > strlen($table)) {
+            return null;
+        }
+
+        return unpack('V', $table, $index * 4)[1];
+    }
+
+    /**
+     * Whether the file holds the UTF-16 name of a Word, Excel or PowerPoint
+     * stream, read in chunks. Used to tell a damaged Office document from
+     * another compound file.
+     */
+    private function namesDocumentStream(): bool
+    {
+        $needles = [];
+        foreach (['WordDocument', 'Workbook', 'PowerPoint Document'] as $name) {
+            $needles[] = (string)mb_convert_encoding($name, 'UTF-16LE', 'UTF-8');
+        }
+        $overlap = 64;
+        $carry = '';
+        if (fseek($this->fh, 0) !== 0) {
+            return true;
+        }
+        while (!feof($this->fh)) {
+            $chunk = fread($this->fh, 1048576);
+            if ($chunk === false) {
+                return true;
+            }
+            $data = $carry . $chunk;
+            foreach ($needles as $needle) {
+                if (str_contains($data, $needle)) {
+                    return true;
+                }
+            }
+            $carry = substr($data, -$overlap);
+            if ($chunk === '') {
+                break;
+            }
+        }
+
+        return false;
     }
 
     private function readSector(int $sector): string

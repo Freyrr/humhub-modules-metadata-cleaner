@@ -156,9 +156,15 @@ class LegacyOfficeAndEpubTest extends CleanerTestCase
         $this->assertSame($before, file_get_contents($path));
     }
 
+    /**
+     * A damaged Word file that still names its WordDocument stream is a
+     * file that cannot be cleaned (rejected when the setting says so).
+     */
     public function testBrokenLegacyDocumentIsRejectedAndLeftUntouched(): void
     {
-        $path = $this->copyFixture('broken.doc');
+        $path = $this->copyFixture('meta.doc');
+        // The first FAT sector points outside of the file.
+        $this->patch($path, 76, pack('V', 0x00FFFFF0));
         $before = file_get_contents($path);
 
         try {
@@ -167,6 +173,73 @@ class LegacyOfficeAndEpubTest extends CleanerTestCase
         } catch (CleanerException) {
         }
         $this->assertSame($before, file_get_contents($path));
+    }
+
+    /**
+     * A Word file cut before its directory names no stream any more: it
+     * cannot be told from other compound files and is stored as it is.
+     */
+    public function testTruncatedLegacyDocumentIsStoredAsItIs(): void
+    {
+        $path = $this->copyFixture('broken.doc');
+        $before = file_get_contents($path);
+
+        $result = (new MetadataCleanerService())->cleanPath($path);
+
+        $this->assertNull($result->format);
+        $this->assertSame($before, file_get_contents($path));
+    }
+
+    /**
+     * A damaged compound file that names no Word, Excel or PowerPoint
+     * stream (installer, Outlook message...) is not treated as a damaged
+     * Office document: it is stored as it is, as before 1.0.12.
+     */
+    public function testBrokenOtherCompoundFileIsNotHandled(): void
+    {
+        $path = $this->tempPath('broken.msi');
+        file_put_contents($path, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" . str_repeat("\x00", 16) . pack('vvvvv', 0x3E, 3, 0xFFFE, 9, 6) . str_repeat("\xFF", 2000));
+        $before = file_get_contents($path);
+
+        $result = (new MetadataCleanerService())->cleanPath($path);
+
+        $this->assertNull($result->format);
+        $this->assertSame($before, file_get_contents($path));
+    }
+
+    /**
+     * A header that claims far more FAT sectors than the file needs must
+     * not make the cleaner load them: memory stays a small fraction of the
+     * file size, so a crafted file cannot exhaust PHP memory (a fatal error
+     * that would fail the upload).
+     */
+    public function testCraftedFatSizeKeepsMemoryLow(): void
+    {
+        $sectors = 16384;
+        $data = str_repeat("\x00", ($sectors + 1) * 512);
+        $header = "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" . str_repeat("\x00", 16)
+            . pack('vvvvv', 0x3E, 3, 0xFFFE, 9, 6) . str_repeat("\x00", 6)
+            . pack('VVVVVVVVV', 0, $sectors, 0, 0, 4096, 0xFFFFFFFE, 0, 109, intdiv($sectors, 127) + 1);
+        $header .= pack('V109', ...range(0, 108));
+        $data = substr_replace($data, $header, 0, strlen($header));
+        // DIFAT sectors from 109 on, each listing 127 more "FAT sectors".
+        for ($k = 0, $next = 109; $k < 130; $k++, $next++) {
+            $values = range(109 + 130 + $k * 127, 109 + 130 + $k * 127 + 126);
+            $data = substr_replace($data, pack('V127', ...$values) . pack('V', $next + 1), ($next + 1) * 512, 512);
+        }
+        $path = $this->tempPath('crafted.doc');
+        file_put_contents($path, $data . self::utf16('WordDocument'));
+        $before = md5_file($path);
+
+        memory_reset_peak_usage();
+        $base = memory_get_usage();
+        try {
+            (new CfbCleaner())->clean($path, new CleanOptions());
+        } catch (CleanerException) {
+        }
+
+        $this->assertLessThan(4 * 1024 * 1024, memory_get_peak_usage() - $base);
+        $this->assertSame($before, md5_file($path));
     }
 
     public function testEmptyPropertySetKeepsTheCodePage(): void
@@ -239,6 +312,39 @@ class LegacyOfficeAndEpubTest extends CleanerTestCase
         $this->assertStringContainsString('<meta name="cover" content="cover-image"/>', $this->entries($path)['content.opf']);
     }
 
+    /**
+     * Fixed-layout and read-aloud e-books need their rendering properties,
+     * and obfuscated fonts may be keyed to an identifier other than the
+     * unique one.
+     */
+    public function testEpubRenderingPropertiesAndFontKeysAreKept(): void
+    {
+        if (!class_exists(ZipArchive::class)) {
+            $this->markTestSkipped('The zip extension is not installed.');
+        }
+        $path = $this->copyFixture('meta.epub');
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path) === true);
+        $opf = (string)$zip->getFromName('OEBPS/content.opf');
+        $extra = '<dc:identifier id="calibre-id">urn:uuid:aaaaaaaa-1234-4234-8234-123456789abc</dc:identifier>'
+            . '<meta property="rendition:layout">pre-paginated</meta>'
+            . '<meta property="media:duration" refines="#mo1">0:01:02</meta>'
+            . '<meta property="schema:accessMode">textual</meta>'
+            . '<meta name="original-resolution" content="1024x768"/>'
+            . '<meta property="calibre:user_categories">Mario</meta>';
+        $zip->addFromString('OEBPS/content.opf', str_replace('</metadata>', $extra . '</metadata>', $opf));
+        $zip->addFromString('META-INF/encryption.xml', '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"/>');
+        $zip->close();
+
+        (new MetadataCleanerService(new CleanOptions(keepCopyright: false)))->cleanPath($path);
+
+        $package = $this->entries($path)['OEBPS/content.opf'];
+        foreach (['calibre-id', 'rendition:layout', 'refines="#mo1"', 'schema:accessMode', 'original-resolution'] as $kept) {
+            $this->assertStringContainsString($kept, $package, $kept);
+        }
+        $this->assertStringNotContainsString('Mario', $package);
+    }
+
     public function testEpubCopyrightIsKeptWhenAsked(): void
     {
         $path = $this->copyFixture('meta.epub');
@@ -307,6 +413,14 @@ class LegacyOfficeAndEpubTest extends CleanerTestCase
         exec('exiftool -ver 2>' . self::nullDevice(), $out, $code);
 
         return $code === 0;
+    }
+
+    private function tempPath(string $name): string
+    {
+        $path = sys_get_temp_dir() . '/mdct-' . bin2hex(random_bytes(6)) . '-' . $name;
+        $this->registerTmp($path);
+
+        return $path;
     }
 
     private static function utf16(string $text): string
