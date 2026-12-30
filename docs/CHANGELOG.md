@@ -1,6 +1,13 @@
 Changelog
 =========
 
+1.0.13 (December 30, 2026)
+--------------------------
+- Fix (MG-QUAL-11): A small crafted EPUB file could keep a PHP worker busy for minutes: the metadata of the package document was walked in quadratic time. The walk is now linear, and a package document larger than 4 MB or with more than 10,000 metadata elements is a file that cannot be cleaned (stored unchanged, or rejected in *Reject the file* mode). The same pattern in the legacy Office cleaner (lookup of the directory and mini stream sectors) is now a binary search.
+- Fix: DOC, XLS and PPT files with signed macros are stored unchanged and shown as *Signed, not modified*. Excel and PowerPoint keep the signature of the macros among the document properties, so cleaning them left the macros unsigned.
+- Fix: EPUB e-books keep their accessibility conformance statement (`dcterms:conformsTo`, as a `meta` or a `link`) and the certifier, as MANUAL.md says.
+- Chg: The settings page says that the copyright information of EPUB e-books is kept by default too, not only that of photos and videos.
+
 1.0.12 (December 26, 2026)
 --------------------------
 - Fix: Camera RAW files other than DNG (CR2, NEF, ARW, PEF...) are stored unchanged. Cleaning removed the maker notes and camera tags that raw developers need, so the raw image could no longer be opened (the embedded preview stayed). DNG files are cleaned as before and still develop to the same pixels.

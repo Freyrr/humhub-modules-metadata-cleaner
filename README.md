@@ -4,8 +4,8 @@ HumHub module that removes privacy-sensitive metadata (EXIF, XMP, IPTC, GPS,
 device and editing data) from files uploaded by users — images, videos, audio,
 DNG raw photos, PDF, Office/OpenDocument and EPUB files — **without re-encoding
 them**.
-By default, the copyright information of photos and videos (author, copyright
-notice, credit, usage terms) is kept; one setting removes it too.
+By default, the copyright information of photos, videos and EPUB e-books
+(author, copyright notice, credit, usage terms) is kept; one setting removes it too.
 
 - Requires HumHub 1.19+
 - PHP 8.2+
@@ -33,7 +33,7 @@ valid.
 - Optional audit log of removed fields with configurable retention
 - Optional preservation of the EXIF orientation tag
 - Keep the copyright information (author, copyright notice, credit, usage
-  terms) of photos and videos, on by default
+  terms) of photos, videos and EPUB e-books, on by default
 - Works with any HumHub storage driver (local, S3, ...)
 
 ## Data stored
