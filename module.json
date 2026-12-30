@@ -1,8 +1,8 @@
 {
     "id": "metadata-cleaner",
-    "version": "1.0.12",
+    "version": "1.0.13",
     "name": "Metadata Cleaner",
-    "description": "Automatically removes privacy-sensitive metadata (EXIF, XMP, IPTC, GPS position, device and editing data) from files uploaded by users, directly on upload. Supports images, videos, audio files, DNG raw photos, PDF, Office (also DOC, XLS, PPT), OpenDocument and EPUB files, without re-encoding the files. By default, the copyright information of photos and videos (author, copyright notice, credit, usage terms) is kept; one setting removes it too. Helps HumHub operators apply data minimisation and privacy-by-design principles.",
+    "description": "Automatically removes privacy-sensitive metadata (EXIF, XMP, IPTC, GPS position, device and editing data) from files uploaded by users, directly on upload. Supports images, videos, audio files, DNG raw photos, PDF, Office (also DOC, XLS, PPT), OpenDocument and EPUB files, without re-encoding the files. By default, the copyright information of photos, videos and EPUB e-books (author, copyright notice, credit, usage terms) is kept; one setting removes it too. Helps HumHub operators apply data minimisation and privacy-by-design principles.",
     "humhub": {
         "minVersion": "1.19"
     },

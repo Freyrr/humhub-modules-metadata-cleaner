@@ -34,7 +34,10 @@ namespace humhub\modules\metadataCleaner\cleaners;
  * structure is not the expected one is left as it is.
  *
  * Other compound files (Outlook messages, installers, Visio drawings...),
- * encrypted Office 2007+ packages and signed documents are not changed.
+ * encrypted Office 2007+ packages, signed documents and documents with
+ * signed macros are not changed: Excel and PowerPoint keep the signature
+ * of the macros (VBA project) in the DocumentSummaryInformation stream,
+ * and emptying it would leave the macros unsigned.
  * In encrypted Word and Excel files only the property streams, which are
  * not encrypted, are cleaned. Comments and their authors and tracked
  * changes are content of the document and are not changed.
@@ -60,6 +63,19 @@ final class CfbCleaner implements CleanerInterface
 
     /** Root entries of a digital signature (Office XP and later). */
     private const SIGNATURE_ENTRIES = ['_signatures', '_xmlsignatures'];
+
+    /**
+     * Names of the streams of a VBA project signature (MS-OVBA): the
+     * legacy, agile and V3 signatures, looked for in every storage.
+     */
+    private const VBA_SIGNATURE_STREAMS = ["\x05DigitalSignature", "\x05DigitalSignatureEx", "\x05DigitalSignatureExt"];
+
+    /**
+     * Id of the VBA project signature in the DocumentSummaryInformation
+     * property set (GKPIDDSI_DIGSIG, MS-OSHARED 2.3.3.2.2.1): where Excel
+     * and PowerPoint 2000 and later keep the signature of their macros.
+     */
+    private const PID_VBA_SIGNATURE = 0x18;
 
     /** Entries of an encrypted Office 2007+ package: not a legacy document. */
     private const ENCRYPTED_ENTRIES = ['EncryptedPackage', 'EncryptionInfo'];
@@ -106,6 +122,10 @@ final class CfbCleaner implements CleanerInterface
     private string $miniFat = '';
     /** @var list<array{0: int, 1: int}> file ranges of the mini stream */
     private array $miniStream = [];
+    /** Whether the walk of the directory found a VBA signature stream. */
+    private bool $vbaSignatureStream = false;
+    /** @var list<int> start of each range of the mini stream, see starts() */
+    private array $miniStarts = [];
 
     public function clean(string $path, CleanOptions $options): CleanResult
     {
@@ -139,6 +159,10 @@ final class CfbCleaner implements CleanerInterface
 
             $patches = [];
             $removed = [];
+            // Signed macros: their signature is a property of the document
+            // summary (Excel, PowerPoint) or a stream (Word). The file is
+            // stored unchanged, like a signed document.
+            $vbaSigned = false;
             // The property streams of the document, and those of the objects
             // embedded in it (ObjectPool, MBD... storages).
             foreach ($this->propertyStreams($entries) as [$id, $streamPath]) {
@@ -149,6 +173,9 @@ final class CfbCleaner implements CleanerInterface
                 }
                 $ranges = $this->streamRanges($entry);
                 $old = $this->readRanges($ranges);
+                if ($entry['name'] === self::DOC_SUMMARY && self::hasVbaSignature($old)) {
+                    $vbaSigned = true;
+                }
                 $new = self::emptyPropertySet($old);
                 if ($new === $old) {
                     continue;
@@ -189,11 +216,12 @@ final class CfbCleaner implements CleanerInterface
 
             // Creation and modification times of the storages.
             $times = 0;
+            $directoryStarts = self::starts($directoryRanges);
             foreach ($entries as $i => $entry) {
                 if ($entry['type'] === 0 || $entry['times'] === str_repeat("\x00", 16)) {
                     continue;
                 }
-                $offset = self::locate($directoryRanges, $i * 128 + 100);
+                $offset = self::locate($directoryRanges, $directoryStarts, $i * 128 + 100);
                 if ($offset !== null) {
                     $patches[$offset] = 16;
                     $times++;
@@ -206,7 +234,7 @@ final class CfbCleaner implements CleanerInterface
             if ($patches === []) {
                 return new CleanResult(FormatDetector::FORMAT_OFFICE, false);
             }
-            if (array_intersect(self::SIGNATURE_ENTRIES, array_keys($root)) !== []) {
+            if ($vbaSigned || $this->vbaSignatureStream || array_intersect(self::SIGNATURE_ENTRIES, array_keys($root)) !== []) {
                 throw new SignedDocumentException();
             }
         } finally {
@@ -252,6 +280,8 @@ final class CfbCleaner implements CleanerInterface
             }
         }
         $tableRanges = $this->streamRanges($entries[$root[$table]], $needed);
+        $tableStarts = self::starts($tableRanges);
+        $fibStarts = self::starts($ranges);
         // dttmCreated, dttmRevised, dttmLastPrint (0x14-0x1F), tmEdited (0x22-0x25).
         $patches = [];
         $fields = [];
@@ -261,8 +291,8 @@ final class CfbCleaner implements CleanerInterface
             if ($bytes === str_repeat("\x00", $length)) {
                 continue;
             }
-            $start = self::locate($tableRanges, $fcDop + $offset);
-            if ($start === null || self::locate($tableRanges, $fcDop + $offset + $length - 1) !== $start + $length - 1) {
+            $start = self::locate($tableRanges, $tableStarts, $fcDop + $offset);
+            if ($start === null || self::locate($tableRanges, $tableStarts, $fcDop + $offset + $length - 1) !== $start + $length - 1) {
                 throw new CleanerException('Word document properties across sectors.');
             }
             $patches[$start] = $length;
@@ -274,8 +304,8 @@ final class CfbCleaner implements CleanerInterface
         if ($cbRgFcLcb > 87) {
             $savedAt = $this->readStreamAt($ranges, 154 + 87 * 8, 8);
             if ($savedAt !== str_repeat("\x00", 8)) {
-                $start = self::locate($ranges, 154 + 87 * 8);
-                if ($start === null || self::locate($ranges, 154 + 87 * 8 + 7) !== $start + 7) {
+                $start = self::locate($ranges, $fibStarts, 154 + 87 * 8);
+                if ($start === null || self::locate($ranges, $fibStarts, 154 + 87 * 8 + 7) !== $start + 7) {
                     throw new CleanerException('Word FIB across sectors.');
                 }
                 $patches[$start] = 8;
@@ -601,6 +631,7 @@ final class CfbCleaner implements CleanerInterface
         $this->miniStream = $entries[0]['size'] > 0
             ? $this->chainRanges($entries[0]['start'], $entries[0]['size'])
             : [];
+        $this->miniStarts = self::starts($this->miniStream);
 
         return [$entries, $directoryRanges];
     }
@@ -615,6 +646,7 @@ final class CfbCleaner implements CleanerInterface
     private function propertyStreams(array $entries): array
     {
         $found = [];
+        $this->vbaSignatureStream = false;
         $storages = [[0, '']];
         $visited = [];
         while ($storages !== []) {
@@ -629,6 +661,8 @@ final class CfbCleaner implements CleanerInterface
                     $storages[] = [$id, $prefix . $name . '/'];
                 } elseif ($type === self::TYPE_STREAM && ($name === self::SUMMARY || $name === self::DOC_SUMMARY)) {
                     $found[] = [$id, $prefix . ltrim($name, "\x05")];
+                } elseif ($type === self::TYPE_STREAM && in_array($name, self::VBA_SIGNATURE_STREAMS, true)) {
+                    $this->vbaSignatureStream = true;
                 }
             }
         }
@@ -700,8 +734,8 @@ final class CfbCleaner implements CleanerInterface
             }
             $seen[$sector] = true;
             $length = min(64, $left);
-            $offset = self::locate($this->miniStream, $sector * 64);
-            $end = self::locate($this->miniStream, $sector * 64 + $length - 1);
+            $offset = self::locate($this->miniStream, $this->miniStarts, $sector * 64);
+            $end = self::locate($this->miniStream, $this->miniStarts, $sector * 64 + $length - 1);
             if ($offset === null || $end !== $offset + $length - 1) {
                 throw new CleanerException('Mini stream sector outside of the mini stream.');
             }
@@ -832,20 +866,50 @@ final class CfbCleaner implements CleanerInterface
     }
 
     /**
-     * File offset of byte $position of the data made of $ranges.
+     * Start of each range in the data made of $ranges, for locate().
      *
      * @param list<array{0: int, 1: int}> $ranges
+     * @return list<int>
      */
-    private static function locate(array $ranges, int $position): ?int
+    private static function starts(array $ranges): array
     {
-        foreach ($ranges as [$offset, $length]) {
-            if ($position < $length) {
-                return $offset + $position;
-            }
-            $position -= $length;
+        $starts = [];
+        $position = 0;
+        foreach ($ranges as [, $length]) {
+            $starts[] = $position;
+            $position += $length;
         }
 
-        return null;
+        return $starts;
+    }
+
+    /**
+     * File offset of byte $position of the data made of $ranges, or null
+     * when the data is shorter. A binary search over the starts of the
+     * ranges (see starts()): the directory and the mini stream can have
+     * tens of thousands of ranges, and are searched once for each entry.
+     *
+     * @param list<array{0: int, 1: int}> $ranges
+     * @param list<int> $starts
+     */
+    private static function locate(array $ranges, array $starts, int $position): ?int
+    {
+        $low = 0;
+        $high = count($ranges) - 1;
+        if ($position < 0 || $high < 0) {
+            return null;
+        }
+        while ($low < $high) {
+            $middle = ($low + $high + 1) >> 1;
+            if ($starts[$middle] <= $position) {
+                $low = $middle;
+            } else {
+                $high = $middle - 1;
+            }
+        }
+        $inside = $position - $starts[$low];
+
+        return $inside < $ranges[$low][1] ? $ranges[$low][0] + $inside : null;
     }
 
     /**
@@ -893,6 +957,37 @@ final class CfbCleaner implements CleanerInterface
         }
 
         return str_pad($new, strlen($old), "\x00");
+    }
+
+    /**
+     * Whether a DocumentSummaryInformation property set holds the signature
+     * of the VBA project (GKPIDDSI_DIGSIG in its first section). Read
+     * without the limits of properties(), so that a long property list
+     * cannot hide it; a list that does not fit in the stream is taken as
+     * a damaged stream, so that the file is left as it is.
+     *
+     * @throws CleanerException when the property list does not fit in the stream
+     */
+    public static function hasVbaSignature(string $data): bool
+    {
+        if (strlen($data) < 48) {
+            return false;
+        }
+        $offset = unpack('V', $data, 44)[1];
+        if ($offset + 8 > strlen($data)) {
+            return false;
+        }
+        $count = unpack('V', $data, $offset + 4)[1];
+        if ($offset + 8 + $count * 8 > strlen($data)) {
+            throw new CleanerException('Invalid property set stream.');
+        }
+        for ($i = 0; $i < $count; $i++) {
+            if (unpack('V', $data, $offset + 8 + $i * 8)[1] === self::PID_VBA_SIGNATURE) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

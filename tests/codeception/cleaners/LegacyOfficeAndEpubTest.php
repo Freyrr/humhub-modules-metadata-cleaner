@@ -133,6 +133,143 @@ class LegacyOfficeAndEpubTest extends CleanerTestCase
         $this->assertSame($before, file_get_contents($path));
     }
 
+    /**
+     * Excel and PowerPoint keep the signature of the macros in the
+     * DocumentSummaryInformation stream (GKPIDDSI_DIGSIG, id 0x18):
+     * emptying it would leave the macros unsigned, so the file is stored
+     * as it is, like a signed document.
+     */
+    public function testSignedMacrosInTheDocumentSummaryLeaveTheFileUnchanged(): void
+    {
+        foreach (['meta.xls', 'meta.ppt'] as $name) {
+            $path = $this->copyFixture($name);
+            $data = file_get_contents($path);
+            // FMTID_DocSummaryInformation, at byte 28 of the stream.
+            $fmtid = pack('H*', '02d5cdd59c2e1b10939708002b2cf9ae');
+            $at = strpos($data, $fmtid);
+            $this->assertNotFalse($at, "$name has a document summary");
+            $stream = $at - 28;
+            $section = $stream + unpack('V', $data, $stream + 44)[1];
+            $count = unpack('V', $data, $section + 4)[1];
+            $this->assertGreaterThanOrEqual(1, $count, "$name: properties in the document summary");
+            // The id of the last property becomes the one of the signature.
+            $this->patch($path, $section + 8 + ($count - 1) * 8, pack('V', 0x18));
+            $before = file_get_contents($path);
+
+            try {
+                (new MetadataCleanerService())->cleanPath($path);
+                $this->fail("$name: a document with signed macros must not be cleaned.");
+            } catch (SignedDocumentException) {
+            }
+            $this->assertSame($before, file_get_contents($path), $name);
+        }
+    }
+
+    /**
+     * Word keeps the signature of the macros in a \005DigitalSignature
+     * stream (also ...Ex and ...Ext for newer signatures).
+     */
+    public function testSignedMacroStreamLeavesTheFileUnchanged(): void
+    {
+        foreach (["\x05DigitalSignature", "\x05DigitalSignatureEx", "\x05DigitalSignatureExt"] as $stream) {
+            $path = $this->copyFixture('meta.doc');
+            $this->renameEntry($path, "\x01CompObj", $stream);
+            $before = file_get_contents($path);
+
+            try {
+                (new MetadataCleanerService())->cleanPath($path);
+                $this->fail('A document with signed macros must not be cleaned.');
+            } catch (SignedDocumentException) {
+            }
+            $this->assertSame($before, file_get_contents($path));
+        }
+    }
+
+    public function testVbaSignatureIsFoundInAnyPosition(): void
+    {
+        $set = static function (array $ids, int $claimed = -1): string {
+            $section = pack('VV', 8 + count($ids) * 8, $claimed < 0 ? count($ids) : $claimed);
+            foreach ($ids as $i => $id) {
+                $section .= pack('VV', $id, 8 + count($ids) * 8);
+            }
+
+            return pack('vvV', 0xFFFE, 0, 0x00020006) . str_repeat("\x00", 16) . pack('V', 1)
+                . pack('H*', '02d5cdd59c2e1b10939708002b2cf9ae') . pack('V', 48) . $section . pack('vvvv', 2, 0, 1252, 0);
+        };
+        $this->assertFalse(CfbCleaner::hasVbaSignature($set([1, 2, 0x0F])));
+        $this->assertTrue(CfbCleaner::hasVbaSignature($set([1, 0x18])));
+        $ids = range(2, 1500);
+        $ids[] = 0x18;
+        $this->assertTrue(CfbCleaner::hasVbaSignature($set($ids)), 'a long property list cannot hide the signature');
+        $this->expectException(CleanerException::class);
+        CfbCleaner::hasVbaSignature($set([1, 2], 100000));
+    }
+
+    /**
+     * A directory of 65,536 entries spread over sectors that are not next
+     * to each other: every entry is found with a binary search, not by
+     * walking the whole directory again (MG-QUAL-11).
+     */
+    public function testFragmentedDirectoryIsCleanedQuickly(): void
+    {
+        $entries = 65536;
+        $dirSectors = intdiv($entries * 128, 512);
+        $total = $dirSectors * 2;
+        $fatCount = intdiv(($total + 200) * 4 + 511, 512);
+        $difatCount = (int)ceil(max(0, $fatCount - 109) / 127);
+        $fatStart = $total;
+        $difatStart = $fatStart + $fatCount;
+        $fat = array_fill(0, $fatCount * 128, 0xFFFFFFFF);
+        for ($k = 0; $k < $dirSectors; $k++) {
+            $fat[$k * 2] = $k + 1 < $dirSectors ? ($k + 1) * 2 : 0xFFFFFFFE;
+        }
+        for ($k = 0; $k < $fatCount; $k++) {
+            $fat[$fatStart + $k] = 0xFFFFFFFD;
+        }
+        for ($k = 0; $k < $difatCount; $k++) {
+            $fat[$difatStart + $k] = 0xFFFFFFFC;
+        }
+        $sectors = array_fill(0, $difatStart + $difatCount, str_repeat("\x00", 512));
+        $entry = static function (string $name, int $type, int $child): string {
+            $utf16 = self::utf16($name) . "\x00\x00";
+
+            return str_pad($utf16, 64, "\x00") . pack('vCCVVV', strlen($utf16), $type, 1, 0xFFFFFFFF, 0xFFFFFFFF, $child)
+                . str_repeat("\x00", 20) . str_repeat("\x01", 16) . pack('VP', 0xFFFFFFFE, 0);
+        };
+        $directory = $entry('Root Entry', 5, 1) . $entry('WordDocument', 2, 0xFFFFFFFF);
+        for ($i = 2; $i < $entries; $i++) {
+            $directory .= $entry('S' . $i, 2, 0xFFFFFFFF);
+        }
+        for ($k = 0; $k < $dirSectors; $k++) {
+            $sectors[$k * 2] = substr($directory, $k * 512, 512);
+        }
+        $fatBytes = pack('V*', ...$fat);
+        for ($k = 0; $k < $fatCount; $k++) {
+            $sectors[$fatStart + $k] = substr($fatBytes, $k * 512, 512);
+        }
+        $rest = range($fatStart + 109, $fatStart + $fatCount - 1);
+        for ($d = 0; $d < $difatCount; $d++) {
+            $chunk = array_pad(array_slice($rest, $d * 127, 127), 127, 0xFFFFFFFF);
+            $chunk[] = $d + 1 < $difatCount ? $difatStart + $d + 1 : 0xFFFFFFFE;
+            $sectors[$difatStart + $d] = pack('V*', ...$chunk);
+        }
+        $header = "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" . str_repeat("\x00", 16)
+            . pack('vvvvv', 0x3E, 3, 0xFFFE, 9, 6) . str_repeat("\x00", 6)
+            . pack('VVVVVVVVV', 0, $fatCount, 0, 0, 4096, 0xFFFFFFFE, 0, $difatStart, $difatCount)
+            . pack('V109', ...range($fatStart, $fatStart + 108));
+        $path = $this->tempPath('fragmented.doc');
+        file_put_contents($path, $header . implode('', $sectors));
+        unset($sectors, $directory, $fat, $fatBytes, $rest);
+
+        $start = microtime(true);
+        $result = (new CfbCleaner())->clean($path, new CleanOptions());
+
+        $this->assertTrue($result->changed, 'the directory times are cleared');
+        $this->assertLessThan(5.0, microtime(true) - $start, 'linear time (about 12 s with a linear search)');
+        unset($result);
+        gc_mem_caches();
+    }
+
     public static function otherCompoundFiles(): array
     {
         return [
@@ -345,6 +482,80 @@ class LegacyOfficeAndEpubTest extends CleanerTestCase
         $this->assertStringNotContainsString('Mario', $package);
     }
 
+    /**
+     * EPUB Accessibility: the conformance statement (meta or link) and the
+     * certifier stay, other links (records in shop catalogues) go.
+     */
+    public function testEpubAccessibilityConformanceIsKept(): void
+    {
+        $path = $this->epubWithMetadata(
+            '<meta property="dcterms:conformsTo">EPUB Accessibility 1.1 - WCAG 2.1 Level AA</meta>'
+            . '<meta property="a11y:certifiedBy" id="cert">Accessible Books Inc.</meta>'
+            . '<meta property="a11y:certifierCredential" refines="#cert">Certified</meta>'
+            . '<link rel="dcterms:conformsTo" href="http://www.idpf.org/epub/a11y/accessibility-20170105.html#wcag-aa"/>'
+            . '<link rel="a11y:certifierReport" href="https://example.org/report"/>'
+            . '<link rel="record" href="https://shop.example/Mario.xml" media-type="application/marc"/>'
+            . '<meta name="dcterms:conformsTo" content="EPUB Accessibility 1.0"/>'
+        );
+
+        (new MetadataCleanerService(new CleanOptions(keepCopyright: false)))->cleanPath($path);
+
+        $package = $this->entries($path)['OEBPS/content.opf'];
+        foreach (['<meta property="dcterms:conformsTo">EPUB Accessibility 1.1', 'a11y:certifiedBy', 'refines="#cert"',
+            '<link rel="dcterms:conformsTo"', 'a11y:certifierReport', '<meta name="dcterms:conformsTo"'] as $kept) {
+            $this->assertStringContainsString($kept, $package, $kept);
+        }
+        $this->assertStringNotContainsString('Mario', $package);
+    }
+
+    /**
+     * MG-QUAL-11: a small file with hundreds of thousands of empty
+     * metadata elements must not keep a PHP worker busy. Over the limits
+     * the e-book is a file that cannot be cleaned: stored as it is (or
+     * rejected, depending on the settings), quickly.
+     */
+    public function testEpubWithTooManyMetadataElementsIsRefusedQuickly(): void
+    {
+        foreach (['<x-metadata/>' => 150000, '<dc:subject>Mario</dc:subject>' => 20000] as $element => $count) {
+            $path = $this->epubWithMetadata(str_repeat($element, $count));
+            $before = file_get_contents($path);
+            $this->assertLessThan(1048576, strlen($before), 'small file');
+
+            $start = microtime(true);
+            try {
+                (new MetadataCleanerService())->cleanPath($path);
+                $this->fail('No exception for too many metadata elements.');
+            } catch (CleanerException $e) {
+                $this->assertStringContainsString('too many', $e->getMessage());
+            }
+            $this->assertLessThan(2.0, microtime(true) - $start, "$element: refused quickly");
+            $this->assertSame($before, file_get_contents($path));
+        }
+    }
+
+    public function testEpubWithHugePackageDocumentIsRefused(): void
+    {
+        $path = $this->epubWithMetadata('<!--' . str_repeat(' ', 5 * 1048576) . '-->');
+
+        $this->expectException(CleanerException::class);
+        $this->expectExceptionMessage('too large');
+        (new MetadataCleanerService())->cleanPath($path);
+    }
+
+    public function testEpubWithManyRemovedValuesStaysFastAndTheLogIsBounded(): void
+    {
+        $path = $this->epubWithMetadata(str_repeat('<dc:subject>' . str_repeat('Mario ', 340) . '</dc:subject>', 1500));
+
+        $start = microtime(true);
+        $result = (new MetadataCleanerService(new CleanOptions(collectPayloads: true)))->cleanPath($path);
+
+        $this->assertTrue($result->changed);
+        $this->assertLessThan(5.0, microtime(true) - $start);
+        $this->assertStringNotContainsString('Mario', $this->entries($path)['OEBPS/content.opf']);
+        $subjects = (new FieldExtractor())->extract($result->removed)['EPUB:dc:subject'] ?? '';
+        $this->assertLessThan(30000, strlen($subjects), 'only the first values, cut, go to the log');
+    }
+
     public function testEpubCopyrightIsKeptWhenAsked(): void
     {
         $path = $this->copyFixture('meta.epub');
@@ -406,6 +617,26 @@ class LegacyOfficeAndEpubTest extends CleanerTestCase
             $this->assertNull($result->format, $name);
             $this->assertSame($before, file_get_contents($path), $name);
         }
+    }
+
+    /**
+     * The meta.epub fixture with $xml added to the metadata of its package
+     * document.
+     */
+    private function epubWithMetadata(string $xml): string
+    {
+        if (!class_exists(ZipArchive::class)) {
+            $this->markTestSkipped('The zip extension is not installed.');
+        }
+        $path = $this->copyFixture('meta.epub');
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path) === true);
+        $opf = (string)$zip->getFromName('OEBPS/content.opf');
+        $zip->addFromString('OEBPS/content.opf', str_replace('</metadata>', $xml . '</metadata>', $opf));
+        $zip->setCompressionName('OEBPS/content.opf', ZipArchive::CM_DEFLATE, 9);
+        $zip->close();
+
+        return $path;
     }
 
     private function hasExiftool(): bool

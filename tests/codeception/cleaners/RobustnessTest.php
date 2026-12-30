@@ -167,6 +167,9 @@ class RobustnessTest extends CleanerTestCase
             ini_set('memory_limit', '-1');
             $this->assertSame(PHP_INT_MAX, MetadataCleanerService::memoryBudget());
 
+            // Memory freed by earlier tests goes back to the system first:
+            // PHP refuses a limit below the memory it holds.
+            gc_mem_caches();
             $limit = memory_get_usage() + 40 * 1024 * 1024;
             ini_set('memory_limit', (string)$limit);
             $budget = MetadataCleanerService::memoryBudget();
@@ -185,6 +188,7 @@ class RobustnessTest extends CleanerTestCase
         fwrite($handle, str_repeat("\0", 12 * 1024 * 1024));
         fclose($handle);
         try {
+            gc_mem_caches();
             ini_set('memory_limit', (string)(memory_get_usage() + 40 * 1024 * 1024));
             $this->expectException(CleanerException::class);
             $this->expectExceptionMessage('too large');

@@ -30,7 +30,7 @@ Yii::setAlias('@metadataCleanerTabs', $this->context->module->getViewPath() . '/
     </div>
     <div class="panel-body">
         <p class="text-body-secondary">
-            <?= Yii::t('MetadataCleanerModule.base', 'Metadata (EXIF, XMP, IPTC, GPS, device and editing data) is removed from uploaded images, videos, audio files and documents, without re-encoding the file. By default, the copyright information of photos and videos (author, copyright notice, credit, usage terms) is kept.') ?>
+            <?= Yii::t('MetadataCleanerModule.base', 'Metadata (EXIF, XMP, IPTC, GPS, device and editing data) is removed from uploaded images, videos, audio files and documents, without re-encoding the file. By default, the copyright information of photos, videos and EPUB e-books (author, copyright notice, credit, usage terms) is kept.') ?>
         </p>
 
         <?= Tabs::widget([
